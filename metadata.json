@@ -1,0 +1,6 @@
+{
+  "name": "KathaPlay",
+  "description": "Creator-owned Hindi manhwa and short-drama streaming PWA with free episodes, ad unlocks, series passes, and VIP access.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

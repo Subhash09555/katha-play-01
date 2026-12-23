@@ -1,0 +1,532 @@
+/**
+ * KathaPlay Frontend API Service
+ * -----------------------------------------------------------------------------
+ * Connects the React PWA directly to the Node.js + Express + MongoDB backend
+ * using `import.meta.env.VITE_API_URL` and JWT `Authorization: Bearer <token>`.
+ */
+
+const API_BASE_URL = (import.meta.env.VITE_API_URL || 'http://localhost:5000/api').replace(/\/+$/, '');
+const TOKEN_STORAGE_KEY = 'kathaplay_jwt_token';
+
+function getTodayISTDateString() {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+}
+
+export function createGuestUserState() {
+  return {
+    isAuthenticated: false,
+    role: 'user',
+    isVip: false,
+    vipSince: null,
+    vipExpiresAt: null,
+    unlockedSeries: [],
+    unlockedEpisodes: [],
+    savedSeries: [],
+    dailyAdUnlocksUsed: 0,
+    dailyAdUnlocksRemaining: 2,
+    dailyAdResetDate: getTodayISTDateString(),
+    maxDailyAdUnlocks: 2,
+    watchHistory: {},
+  };
+}
+
+export function getAuthToken() {
+  try {
+    return window.localStorage.getItem(TOKEN_STORAGE_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+export function setAuthToken(token) {
+  try {
+    if (token) {
+      window.localStorage.setItem(TOKEN_STORAGE_KEY, token);
+    } else {
+      window.localStorage.removeItem(TOKEN_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage errors in restricted privacy modes
+  }
+}
+
+export function logoutUser() {
+  setAuthToken('');
+}
+
+async function apiRequest(path, options = {}) {
+  const token = getAuthToken();
+  const headers = {
+    'Content-Type': 'application/json',
+    ...(options.headers || {}),
+  };
+
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+
+  const response = await fetch(`${API_BASE_URL}${path}`, {
+    ...options,
+    headers,
+  });
+
+  let data = null;
+  try {
+    data = await response.json();
+  } catch {
+    data = null;
+  }
+
+  if (!response.ok) {
+    const err = new Error(data?.error || `Request failed (${response.status})`);
+    err.status = response.status;
+    err.data = data;
+    throw err;
+  }
+
+  return data;
+}
+
+// -----------------------------------------------------------------------------
+// Authentication API
+// -----------------------------------------------------------------------------
+
+export async function registerUser({ name, email, password }) {
+  const data = await apiRequest('/auth/register', {
+    method: 'POST',
+    body: JSON.stringify({ name, email, password }),
+  });
+  if (data.token) setAuthToken(data.token);
+  return {
+    token: data.token,
+    user: { ...data.user, isAuthenticated: true },
+  };
+}
+
+export async function loginUser({ email, password }) {
+  const data = await apiRequest('/auth/login', {
+    method: 'POST',
+    body: JSON.stringify({ email, password }),
+  });
+  if (data.token) setAuthToken(data.token);
+  return {
+    token: data.token,
+    user: { ...data.user, isAuthenticated: true },
+  };
+}
+
+export async function loginWithGoogle(idToken) {
+  const data = await apiRequest('/auth/google', {
+    method: 'POST',
+    body: JSON.stringify({ idToken }),
+  });
+  if (data.token) setAuthToken(data.token);
+  return {
+    token: data.token,
+    user: { ...data.user, isAuthenticated: true },
+  };
+}
+
+export async function getUserState() {
+  if (!getAuthToken()) {
+    return createGuestUserState();
+  }
+  try {
+    const data = await apiRequest('/auth/me');
+    return { ...data.user, isAuthenticated: true };
+  } catch (err) {
+    if (err.status === 401) {
+      setAuthToken('');
+    }
+    return createGuestUserState();
+  }
+}
+
+// -----------------------------------------------------------------------------
+// Catalogue API
+// -----------------------------------------------------------------------------
+
+export async function getAllSeries() {
+  const data = await apiRequest('/series');
+  return Array.isArray(data?.series) ? data.series : [];
+}
+
+export async function getSeriesById(seriesId) {
+  try {
+    const data = await apiRequest(`/series/${encodeURIComponent(seriesId)}`);
+    return data?.series || null;
+  } catch (err) {
+    if (err.status === 404) return null;
+    throw err;
+  }
+}
+
+// -----------------------------------------------------------------------------
+// Playback & Entitlement API
+// -----------------------------------------------------------------------------
+
+// Pure client-side hint for UI badges; real enforcement happens on GET /api/episodes/:id/play
+export function isEpisodeUnlocked(userState, seriesId, episode) {
+  if (!episode) return false;
+  if (episode.accessType === 'free') return true;
+  if (!userState) return false;
+  if (userState.role === 'admin' || userState.role === 'editor') return true;
+  if (userState.isVip) return true;
+  if ((userState.unlockedSeries || []).includes(seriesId)) return true;
+  if ((userState.unlockedEpisodes || []).includes(episode.id)) return true;
+  return false;
+}
+
+export async function getEpisodePlaybackUrl(episodeId) {
+  return apiRequest(`/episodes/${encodeURIComponent(episodeId)}/play`);
+}
+
+export async function unlockEpisodeWithAd(episodeId) {
+  try {
+    const data = await apiRequest(`/episodes/${encodeURIComponent(episodeId)}/ad-unlock`, {
+      method: 'POST',
+    });
+    return {
+      ok: Boolean(data.ok),
+      user: { ...data.user, isAuthenticated: true },
+    };
+  } catch (err) {
+    if (err.status === 429 && err.data?.user) {
+      return {
+        ok: false,
+        reason: err.data.reason || 'DAILY_LIMIT_REACHED',
+        user: { ...err.data.user, isAuthenticated: true },
+      };
+    }
+    throw err;
+  }
+}
+
+// -----------------------------------------------------------------------------
+// Watch History & Watchlist API
+// -----------------------------------------------------------------------------
+
+export async function getWatchHistory() {
+  if (!getAuthToken()) return [];
+  const data = await apiRequest('/history');
+  return Array.isArray(data?.history) ? data.history : [];
+}
+
+export async function saveWatchProgress(seriesId, episode, currentTime, _duration) {
+  if (!getAuthToken()) {
+    return createGuestUserState();
+  }
+  await apiRequest('/history', {
+    method: 'POST',
+    body: JSON.stringify({
+      seriesId,
+      episodeId: episode.id,
+      progressSeconds: Math.max(0, Math.round(Number(currentTime) || 0)),
+    }),
+  });
+  return getUserState();
+}
+
+export async function toggleSavedSeries(seriesId) {
+  if (!getAuthToken()) {
+    throw new Error('Please log in to save series to your library.');
+  }
+  const data = await apiRequest('/auth/watchlist/toggle', {
+    method: 'POST',
+    body: JSON.stringify({ seriesId }),
+  });
+  return { ...data.user, isAuthenticated: true };
+}
+
+// -----------------------------------------------------------------------------
+// Razorpay Payments API
+// -----------------------------------------------------------------------------
+
+export async function createPaymentOrder({ type, seriesId }) {
+  return apiRequest('/payments/create-order', {
+    method: 'POST',
+    body: JSON.stringify({
+      type,
+      ...(seriesId ? { seriesId } : {}),
+    }),
+  });
+}
+
+export async function verifyPayment({ razorpay_order_id, razorpay_payment_id, razorpay_signature }) {
+  const data = await apiRequest('/payments/verify', {
+    method: 'POST',
+    body: JSON.stringify({
+      razorpay_order_id,
+      razorpay_payment_id,
+      razorpay_signature,
+    }),
+  });
+  return {
+    ...data,
+    user: { ...data.user, isAuthenticated: true },
+  };
+}
+
+export async function purchaseSeriesPass(seriesId) {
+  return createPaymentOrder({ type: 'series_pass', seriesId });
+}
+
+export async function activateVipMembership() {
+  return createPaymentOrder({ type: 'vip_monthly' });
+}
+
+export async function revokeVipForTesting() {
+  return getUserState();
+}
+
+// -----------------------------------------------------------------------------
+// Admin Dashboard API (requires Admin JWT)
+// -----------------------------------------------------------------------------
+
+export async function getAdminStats() {
+  if (!getAuthToken()) {
+    return {
+      totalSeries: 0,
+      totalEpisodes: 0,
+      freeEpisodes: 0,
+      lockedEpisodes: 0,
+      activeVipUsers: 0,
+      totalRevenue: 0,
+      mockVipUsers: 0,
+      mockRevenue: 0,
+      adUnlocksToday: 0,
+    };
+  }
+  try {
+    const data = await apiRequest('/admin/stats');
+    return data.stats;
+  } catch {
+    return {
+      totalSeries: 0,
+      totalEpisodes: 0,
+      freeEpisodes: 0,
+      lockedEpisodes: 0,
+      activeVipUsers: 0,
+      totalRevenue: 0,
+      mockVipUsers: 0,
+      mockRevenue: 0,
+      adUnlocksToday: 0,
+    };
+  }
+}
+
+export async function createSeries(payload) {
+  const data = await apiRequest('/admin/series', {
+    method: 'POST',
+    body: JSON.stringify({
+      title: payload.title,
+      description: payload.description,
+      thumbnailUrl: payload.thumbnail,
+      genre: payload.genres,
+      seriesPassPrice: Number(payload.seriesPassPrice) || 29,
+      hindiTagline: payload.hindiTagline,
+    }),
+  });
+  const allSeries = await getAllSeries();
+  return { series: data.series, allSeries };
+}
+
+export async function getImageKitAuth() {
+  return apiRequest('/admin/imagekit-auth');
+}
+
+/**
+ * Direct browser upload to ImageKit:
+ * 1. Fetches { token, expire, signature } from GET /api/admin/imagekit-auth
+ * 2. Uploads directly to https://upload.imagekit.io/api/v1/files/upload via FormData
+ * 3. Returns data.url
+ */
+export async function uploadThumbnailToImageKit(file, folder = '/kathaplay/thumbnails') {
+  const publicKey = import.meta.env.VITE_IMAGEKIT_PUBLIC_KEY || '';
+  if (!publicKey) {
+    throw new Error(
+      'Missing VITE_IMAGEKIT_PUBLIC_KEY in frontend .env. Add it and restart the dev server.'
+    );
+  }
+
+  const { token, expire, signature } = await getImageKitAuth();
+
+  const formData = new FormData();
+  formData.append('file', file);
+  formData.append('fileName', file.name || `thumbnail-${Date.now()}.jpg`);
+  formData.append('publicKey', publicKey);
+  formData.append('signature', signature);
+  formData.append('expire', String(expire));
+  formData.append('token', token);
+  formData.append('folder', folder);
+
+  const response = await fetch('https://upload.imagekit.io/api/v1/files/upload', {
+    method: 'POST',
+    body: formData,
+  });
+
+  const data = await response.json().catch(() => null);
+  if (!response.ok) {
+    throw new Error(data?.message || data?.error || `ImageKit upload failed (${response.status}).`);
+  }
+
+  if (!data?.url) {
+    throw new Error('ImageKit upload completed but did not return a file URL.');
+  }
+
+  return data.url;
+}
+
+export async function requestThumbnailUploadSignature(folder = 'kathaplay/thumbnails') {
+  return apiRequest('/admin/upload-signature', {
+    method: 'POST',
+    body: JSON.stringify({ folder }),
+  });
+}
+
+/**
+ * Uploads an image file directly from the browser to Cloudinary (default)
+ * or ImageKit using a server-signed upload payload, returning the final URL.
+ */
+export async function uploadThumbnailImage(file, folder = 'kathaplay/thumbnails') {
+  const sig = await requestThumbnailUploadSignature(folder);
+  const formData = new FormData();
+  formData.append('file', file);
+
+  if (sig.provider === 'cloudinary') {
+    formData.append('api_key', sig.apiKey);
+    formData.append('timestamp', String(sig.timestamp));
+    formData.append('signature', sig.signature);
+    formData.append('folder', sig.folder);
+  } else {
+    formData.append('fileName', file.name || `thumb-${Date.now()}.jpg`);
+    formData.append('publicKey', sig.publicKey);
+    formData.append('token', sig.token);
+    formData.append('expire', String(sig.expire));
+    formData.append('signature', sig.signature);
+    formData.append('folder', sig.folder);
+  }
+
+  const response = await fetch(sig.uploadUrl, {
+    method: 'POST',
+    body: formData,
+  });
+
+  const data = await response.json().catch(() => null);
+  if (!response.ok) {
+    throw new Error(data?.error?.message || data?.message || 'Thumbnail upload failed.');
+  }
+
+  const finalUrl = data?.secure_url || data?.url;
+  if (!finalUrl) {
+    throw new Error('Upload succeeded but provider did not return a thumbnail URL.');
+  }
+  return finalUrl;
+}
+
+export async function requestR2UploadUrl({ seriesId, episodeNumber, fileName, contentType }) {
+  return apiRequest('/admin/r2-upload-url', {
+    method: 'POST',
+    body: JSON.stringify({
+      seriesId,
+      episodeNumber,
+      fileName,
+      contentType: contentType || 'video/mp4',
+    }),
+  });
+}
+
+/**
+ * Uploads an MP4 video File directly from the browser to Cloudflare R2
+ * using a presigned PUT URL (bypassing the Express server completely).
+ */
+export function uploadVideoToR2({ uploadUrl, file, contentType, onProgress }) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('PUT', uploadUrl, true);
+    xhr.setRequestHeader('Content-Type', contentType || file.type || 'video/mp4');
+
+    if (typeof onProgress === 'function' && xhr.upload) {
+      xhr.upload.onprogress = (event) => {
+        if (event.lengthComputable) {
+          onProgress(Math.round((event.loaded / event.total) * 100));
+        }
+      };
+    }
+
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        resolve(true);
+      } else {
+        reject(new Error(`Direct R2 upload failed with status ${xhr.status}. Check R2 CORS policy.`));
+      }
+    };
+
+    xhr.onerror = () => {
+      reject(new Error('Network error during direct R2 upload. Check R2 CORS policy.'));
+    };
+
+    xhr.send(file);
+  });
+}
+
+export async function addEpisodeToSeries(payload) {
+  const data = await apiRequest('/admin/episodes', {
+    method: 'POST',
+    body: JSON.stringify({
+      seriesId: payload.seriesId,
+      episodeNumber: payload.episodeNumber,
+      title: payload.title,
+      duration: payload.duration,
+      durationSeconds: payload.durationSeconds,
+      accessType: payload.accessType,
+      videoSource: payload.videoSource,
+      youtubeVideoId: payload.videoSource === 'youtube' ? payload.sourceValue : undefined,
+      r2ObjectKey:
+        payload.videoSource === 'r2' ? payload.r2ObjectKey || payload.sourceValue : undefined,
+      thumbnailUrl: payload.thumbnailUrl || undefined,
+      synopsis: payload.synopsis,
+    }),
+  });
+  const allSeries = await getAllSeries();
+  const updatedSeries = allSeries.find((s) => s.id === payload.seriesId) || null;
+  return { episode: data.episode, series: updatedSeries, allSeries };
+}
+
+export async function resetPrototypeData() {
+  const [series, user] = await Promise.all([getAllSeries(), getUserState()]);
+  return { series, user };
+}
+
+// -----------------------------------------------------------------------------
+// Admin-ONLY Team Management & Delete APIs
+// -----------------------------------------------------------------------------
+
+export async function deleteSeriesById(seriesId) {
+  await apiRequest(`/admin/series/${encodeURIComponent(seriesId)}`, {
+    method: 'DELETE',
+  });
+  return getAllSeries();
+}
+
+export async function getAllowedEditors() {
+  return apiRequest('/admin/editors');
+}
+
+export async function addAllowedEditor(email) {
+  return apiRequest('/admin/editors', {
+    method: 'POST',
+    body: JSON.stringify({ email }),
+  });
+}
+
+export async function removeAllowedEditor(email) {
+  return apiRequest(`/admin/editors/${encodeURIComponent(email)}`, {
+    method: 'DELETE',
+  });
+}

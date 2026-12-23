@@ -1,0 +1,157 @@
+export type AccessType = 'free' | 'locked';
+export type VideoSource = 'youtube' | 'r2';
+export type AppTab = 'home' | 'library' | 'vip' | 'admin';
+export type UserRole = 'user' | 'editor' | 'admin';
+
+export interface Episode {
+  id: string;
+  seriesId: string;
+  episodeNumber: number;
+  title: string;
+  duration: string;
+  durationSeconds: number;
+  accessType: AccessType;
+  videoSource: VideoSource;
+  videoUrl: string;
+  youtubeId: string;
+  thumbnail: string;
+  synopsis: string;
+}
+
+export interface Series {
+  id: string;
+  title: string;
+  hindiTagline: string;
+  description: string;
+  genres: string[];
+  thumbnail: string;
+  bannerImage: string;
+  seriesPassPrice: number;
+  rating: string;
+  releaseYear: number;
+  language: string;
+  creator: string;
+  isFeatured: boolean;
+  episodes: Episode[];
+}
+
+export interface WatchProgressItem {
+  seriesId: string;
+  episodeId: string;
+  episodeNumber: number;
+  currentTime: number;
+  duration: number;
+  progressPercent: number;
+  updatedAt: string;
+}
+
+export interface UserState {
+  id?: string;
+  name?: string;
+  email?: string;
+  avatar?: string;
+  authProvider?: 'local' | 'google';
+  role?: UserRole;
+  isAuthenticated?: boolean;
+  isVip: boolean;
+  vipSince: string | null;
+  vipExpiresAt?: string | null;
+  unlockedSeries: string[];
+  unlockedEpisodes: string[];
+  savedSeries: string[];
+  dailyAdUnlocksUsed?: number;
+  dailyAdUnlocksRemaining: number;
+  dailyAdResetDate: string;
+  maxDailyAdUnlocks: number;
+  watchHistory: Record<string, WatchProgressItem>;
+}
+
+export interface AdminStats {
+  totalSeries: number;
+  totalEpisodes: number;
+  freeEpisodes: number;
+  lockedEpisodes: number;
+  activeVipUsers?: number;
+  totalRevenue?: number;
+  mockVipUsers: number;
+  mockRevenue: number;
+  adUnlocksToday: number;
+}
+
+export interface CreateSeriesPayload {
+  title: string;
+  description: string;
+  thumbnail: string;
+  genres: string[];
+  seriesPassPrice: number;
+  hindiTagline?: string;
+}
+
+export interface CreateEpisodePayload {
+  seriesId: string;
+  episodeNumber: number;
+  title: string;
+  duration?: string;
+  durationSeconds?: number;
+  accessType: AccessType;
+  videoSource: VideoSource;
+  sourceValue: string;
+  r2ObjectKey?: string;
+  thumbnailUrl?: string;
+  synopsis?: string;
+}
+
+export interface PlaybackResponse {
+  type: 'youtube' | 'r2';
+  isFallback?: boolean;
+  message?: string;
+  videoId?: string;
+  streamUrl?: string;
+  expiresIn?: number;
+  episodeId: string;
+}
+
+export interface ThumbnailUploadSignatureResponse {
+  provider: 'cloudinary' | 'imagekit';
+  uploadUrl: string;
+  folder: string;
+  signature: string;
+  cloudName?: string;
+  apiKey?: string;
+  timestamp?: number;
+  publicKey?: string;
+  urlEndpoint?: string;
+  token?: string;
+  expire?: number;
+}
+
+export interface R2UploadUrlResponse {
+  uploadUrl: string;
+  objectKey: string;
+  expiresIn: number;
+  contentType: string;
+}
+
+export interface RazorpayOrderResponse {
+  keyId: string;
+  order: {
+    id: string;
+    amount: number;
+    currency: string;
+    description: string;
+  };
+  transactionId: string;
+}
+
+export interface ImageKitAuthResponse {
+  token: string;
+  expire: number;
+  signature: string;
+}
+
+export interface AllowedEditorItem {
+  id: string;
+  email: string;
+  addedByEmail: string;
+  createdAt: string;
+}

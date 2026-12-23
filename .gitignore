@@ -1,0 +1,27 @@
+# Dependencies
+node_modules/
+
+# Build & output
+build/
+dist/
+.dist/
+coverage/
+
+# Environment variables (NEVER commit real secrets)
+.env
+.env.*
+!.env.example
+
+# Firebase / Service account credentials
+*firebase-adminsdk*.json
+*service-account*.json
+firebase-service-account.json
+
+# Logs & OS junk
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+
+# Separate backend repo folder (if pushing frontend directly from root)
+backend/
