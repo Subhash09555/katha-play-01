@@ -5,7 +5,8 @@
  * using `import.meta.env.VITE_API_URL` and JWT `Authorization: Bearer <token>`.
  */
 
-const API_BASE_URL = (import.meta.env.VITE_API_URL || 'http://localhost:5000/api').replace(/\/+$/, '');
+const RAW_API_URL = (import.meta.env.VITE_API_URL || 'http://localhost:5000/api').replace(/\/+$/, '');
+const API_BASE_URL = RAW_API_URL.endsWith('/api') ? RAW_API_URL : `${RAW_API_URL}/api`;
 const TOKEN_STORAGE_KEY = 'kathaplay_jwt_token';
 
 function getTodayISTDateString() {
