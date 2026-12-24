@@ -10,6 +10,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 import type { MotionData, MotionPreset } from '../types';
+import { normalizeSlideImageUrl } from '../utils/mediaUrl';
 
 interface MotionPlayerProps {
   motionData: MotionData;
@@ -96,9 +97,11 @@ export const MotionPlayer: React.FC<MotionPlayerProps> = ({
     if (!activeSegment) return;
     for (let offset = 1; offset <= 2; offset += 1) {
       const next = segments[activeSegment.index + offset];
-      if (next?.imageUrl) {
+      const nextUrl = normalizeSlideImageUrl(next);
+      if (nextUrl) {
         const img = new Image();
-        img.src = next.imageUrl;
+        img.referrerPolicy = 'no-referrer';
+        img.src = nextUrl;
       }
     }
   }, [activeSegment, segments]);
@@ -247,8 +250,9 @@ export const MotionPlayer: React.FC<MotionPlayerProps> = ({
         >
           <img
             key={activeSegment.index}
-            src={activeSegment.imageUrl}
+            src={normalizeSlideImageUrl(activeSegment)}
             alt={`${title} - Panel ${activeSegment.index + 1}`}
+            referrerPolicy="no-referrer"
             className="w-full h-full object-cover will-change-transform"
             style={{
               transform: getMotionTransform(activeSegment.motion, slideProgress),

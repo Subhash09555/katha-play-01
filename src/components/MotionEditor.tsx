@@ -17,6 +17,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { uploadThumbnailToImageKit } from '../services/api.js';
+import { normalizeSlideImageUrl } from '../utils/mediaUrl';
 import type {
   AccessType,
   CreateEpisodePayload,
@@ -126,9 +127,18 @@ export const MotionEditor: React.FC<MotionEditorProps> = ({
     draftEpisode?.accessType || 'free'
   );
 
-  const [slides, setSlides] = useState<MotionSlide[]>(
-    draftEpisode?.motionData?.slides || []
-  );
+  const [slides, setSlides] = useState<MotionSlide[]>(() => {
+    const rawSlides = draftEpisode?.motionData?.slides || [];
+    if (draftEpisode) {
+      // Temporary debug log to verify saved draft slide URL format
+      console.log('[MotionEditor] draft motionData.slides[0]:', rawSlides[0]);
+    }
+    return rawSlides.map((s) => ({
+      imageUrl: normalizeSlideImageUrl(s as { imageUrl?: string; url?: string; src?: string }),
+      duration: Math.max(0.5, Number(s.duration) || 3),
+      motion: s.motion || 'zoom-in',
+    }));
+  });
   const [selectedSlideIdx, setSelectedSlideIdx] = useState(0);
   const [audioUrl, setAudioUrl] = useState(draftEpisode?.motionData?.audioUrl || '');
   const [audioFileName, setAudioFileName] = useState(
@@ -514,8 +524,9 @@ export const MotionEditor: React.FC<MotionEditorProps> = ({
       <div className="relative w-full aspect-video rounded-2xl overflow-hidden bg-black border border-white/[0.1] shadow-2xl">
         {activePreviewSegment ? (
           <img
-            src={activePreviewSegment.imageUrl}
+            src={normalizeSlideImageUrl(activePreviewSegment)}
             alt={`Clip ${activePreviewSegment.index + 1}`}
+            referrerPolicy="no-referrer"
             className="w-full h-full object-cover will-change-transform"
             style={{
               transform: getMotionTransform(activePreviewSegment.motion, slideProgress),
@@ -957,7 +968,12 @@ export const MotionEditor: React.FC<MotionEditorProps> = ({
                   selectedSlideIdx === seg.index ? 'border-[#F59E0B]' : 'border-transparent'
                 }`}
               >
-                <img src={seg.imageUrl} alt="" className="w-full h-full object-cover" />
+                <img
+                  src={normalizeSlideImageUrl(seg)}
+                  alt=""
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover"
+                />
               </button>
             ))
           )}
