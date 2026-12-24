@@ -538,6 +538,12 @@ export async function deleteSeriesById(seriesId) {
   return getAllSeries();
 }
 
+export async function deleteEpisodeById(episodeId) {
+  return apiRequest(`/admin/episodes/${encodeURIComponent(episodeId)}`, {
+    method: 'DELETE',
+  });
+}
+
 export async function getAllowedEditors() {
   return apiRequest('/admin/editors');
 }

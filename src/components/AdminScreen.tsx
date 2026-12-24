@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import {
   addAllowedEditor,
+  deleteEpisodeById,
   deleteSeriesById,
   getAdminMediaStatus,
   getAllowedEditors,
@@ -68,7 +69,25 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
   const [r2Configured, setR2Configured] = useState(false);
   const [drafts, setDrafts] = useState<DraftEpisode[]>([]);
   const [loadingDrafts, setLoadingDrafts] = useState(false);
+  const [deletingDraftId, setDeletingDraftId] = useState<string | null>(null);
   const [activeDraft, setActiveDraft] = useState<DraftEpisode | null>(null);
+
+  const handleDeleteDraft = async (draft: DraftEpisode) => {
+    const confirmed = window.confirm(
+      `Delete "${draft.title}" (EP ${draft.episodeNumber})? This cannot be undone.`
+    );
+    if (!confirmed) return;
+    setDeletingDraftId(draft.id);
+    try {
+      await deleteEpisodeById(draft.id);
+      setDrafts((prev) => prev.filter((d) => d.id !== draft.id));
+      showFeedback(`Deleted draft "${draft.title}".`);
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : 'Failed to delete draft.');
+    } finally {
+      setDeletingDraftId(null);
+    }
+  };
 
   const loadDrafts = () => {
     setLoadingDrafts(true);
@@ -935,16 +954,32 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
                       {draft.motionData?.audioUrl ? ' · Audio attached' : ' · Needs MP3 audio'}
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setActiveDraft(draft);
-                      setEpisodeMode('motion');
-                    }}
-                    className="min-h-[38px] px-3.5 rounded-xl bg-[#F59E0B] hover:bg-[#FBBF24] text-[#0B0B0F] text-xs font-bold whitespace-nowrap shrink-0"
-                  >
-                    Open in Motion Editor
-                  </button>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveDraft(draft);
+                        setEpisodeMode('motion');
+                      }}
+                      className="min-h-[38px] px-3.5 rounded-xl bg-[#F59E0B] hover:bg-[#FBBF24] text-[#0B0B0F] text-xs font-bold whitespace-nowrap shrink-0"
+                    >
+                      Open in Motion Editor
+                    </button>
+                    <button
+                      type="button"
+                      disabled={deletingDraftId === draft.id}
+                      onClick={() => handleDeleteDraft(draft)}
+                      aria-label={`Delete draft ${draft.title}`}
+                      title={`Delete "${draft.title}"`}
+                      className="inline-flex items-center justify-center w-[38px] h-[38px] rounded-xl border border-red-500/30 bg-red-500/10 text-red-400 hover:bg-red-500/20 disabled:opacity-60 transition-colors shrink-0"
+                    >
+                      {deletingDraftId === draft.id ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <Trash2 className="w-4 h-4" />
+                      )}
+                    </button>
+                  </div>
                 </div>
               );
             })}

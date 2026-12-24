@@ -31,6 +31,8 @@ function formatTime(sec: number): string {
 export function getMotionTransform(preset: MotionPreset, progress: number): string {
   const t = Math.max(0, Math.min(1, progress));
   switch (preset) {
+    case 'static':
+      return 'none';
     case 'zoom-out':
       return `scale(${(1.16 - 0.14 * t).toFixed(4)})`;
     case 'pan-left':

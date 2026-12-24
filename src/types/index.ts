@@ -1,6 +1,6 @@
 export type AccessType = 'free' | 'locked';
 export type VideoSource = 'youtube' | 'r2' | 'motion';
-export type MotionPreset = 'zoom-in' | 'zoom-out' | 'pan-left' | 'pan-right';
+export type MotionPreset = 'zoom-in' | 'zoom-out' | 'pan-left' | 'pan-right' | 'static';
 export type AppTab = 'home' | 'library' | 'vip' | 'admin';
 export type UserRole = 'user' | 'editor' | 'admin';
 

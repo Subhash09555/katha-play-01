@@ -100,6 +100,9 @@ export function addEpisodeToSeries(
 ): Promise<{ episode: Episode; series: Series | null; allSeries: Series[] }>;
 export function resetPrototypeData(): Promise<{ series: Series[]; user: UserState }>;
 export function deleteSeriesById(seriesId: string): Promise<Series[]>;
+export function deleteEpisodeById(
+  episodeId: string
+): Promise<{ success: boolean; deletedId: string }>;
 export function getAllowedEditors(): Promise<{
   superAdminEmail: string;
   editors: AllowedEditorItem[];
