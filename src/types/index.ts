@@ -177,6 +177,13 @@ export interface ImageKitAuthResponse {
   signature: string;
 }
 
+export interface DraftEpisode extends Episode {
+  seriesTitle: string;
+  updatedAt: string;
+  createdAt: string;
+  isPublished?: boolean;
+}
+
 export interface AllowedEditorItem {
   id: string;
   email: string;

@@ -345,6 +345,20 @@ export async function getAdminMediaStatus() {
   }
 }
 
+export async function getDraftEpisodes() {
+  const data = await apiRequest('/admin/episodes/drafts');
+  return Array.isArray(data?.drafts) ? data.drafts : [];
+}
+
+export async function updateEpisode(episodeId, payload) {
+  const data = await apiRequest(`/admin/episodes/${encodeURIComponent(episodeId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
+  const allSeries = await getAllSeries();
+  return { episode: data.episode, allSeries };
+}
+
 export async function getImageKitAuth() {
   return apiRequest('/admin/imagekit-auth');
 }

@@ -20,6 +20,7 @@ import { uploadThumbnailToImageKit } from '../services/api.js';
 import type {
   AccessType,
   CreateEpisodePayload,
+  DraftEpisode,
   MotionPreset,
   MotionSlide,
   Series,
@@ -30,8 +31,10 @@ import { getMotionTransform } from './MotionPlayer';
 interface MotionEditorProps {
   seriesList: Series[];
   initialSeriesId?: string;
+  draftEpisode?: DraftEpisode | null;
   onBack: () => void;
   onPublish: (payload: CreateEpisodePayload) => Promise<void>;
+  onPublishDraft?: (episodeId: string, payload: Record<string, unknown>) => Promise<void>;
 }
 
 type EditorTab = 'clips' | 'audio' | 'subs';
@@ -103,28 +106,42 @@ function parseSubtitles(raw: string): SubtitleCue[] {
 export const MotionEditor: React.FC<MotionEditorProps> = ({
   seriesList,
   initialSeriesId,
+  draftEpisode,
   onBack,
   onPublish,
+  onPublishDraft,
 }) => {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const rafRef = useRef<number | null>(null);
   const lastFrameRef = useRef<number>(0);
 
-  const [seriesId, setSeriesId] = useState(initialSeriesId || seriesList[0]?.id || '');
-  const [episodeNumber, setEpisodeNumber] = useState('');
-  const [title, setTitle] = useState('');
-  const [accessType, setAccessType] = useState<AccessType>('free');
+  const [seriesId, setSeriesId] = useState(
+    draftEpisode?.seriesId || initialSeriesId || seriesList[0]?.id || ''
+  );
+  const [episodeNumber, setEpisodeNumber] = useState(
+    draftEpisode?.episodeNumber ? String(draftEpisode.episodeNumber) : ''
+  );
+  const [title, setTitle] = useState(draftEpisode?.title || '');
+  const [accessType, setAccessType] = useState<AccessType>(
+    draftEpisode?.accessType || 'free'
+  );
 
-  const [slides, setSlides] = useState<MotionSlide[]>([]);
+  const [slides, setSlides] = useState<MotionSlide[]>(
+    draftEpisode?.motionData?.slides || []
+  );
   const [selectedSlideIdx, setSelectedSlideIdx] = useState(0);
-  const [audioUrl, setAudioUrl] = useState('');
-  const [audioFileName, setAudioFileName] = useState('');
+  const [audioUrl, setAudioUrl] = useState(draftEpisode?.motionData?.audioUrl || '');
+  const [audioFileName, setAudioFileName] = useState(
+    draftEpisode?.motionData?.audioUrl ? 'Attached draft audio' : ''
+  );
   const [audioDuration, setAudioDuration] = useState(0);
-  const [cornerBlur, setCornerBlur] = useState(false);
+  const [cornerBlur, setCornerBlur] = useState(Boolean(draftEpisode?.motionData?.cornerBlur));
 
   const [showSubtitles, setShowSubtitles] = useState(true);
   const [rawSubsText, setRawSubsText] = useState('');
-  const [subtitles, setSubtitles] = useState<SubtitleCue[]>([]);
+  const [subtitles, setSubtitles] = useState<SubtitleCue[]>(
+    draftEpisode?.motionData?.subtitles || []
+  );
 
   const [activeTab, setActiveTab] = useState<EditorTab>('clips');
   const [currentTime, setCurrentTime] = useState(0);
@@ -358,22 +375,36 @@ export const MotionEditor: React.FC<MotionEditorProps> = ({
 
     setPublishing(true);
     try {
-      await onPublish({
-        seriesId,
-        episodeNumber: nextNum,
-        title: title.trim(),
-        accessType,
-        videoSource: 'motion',
-        sourceValue: '',
-        durationSeconds: Math.max(1, Math.round(totalDuration)),
-        thumbnailUrl: slides[0]?.imageUrl,
-        motionData: {
-          audioUrl,
-          cornerBlur,
-          slides,
-          subtitles: showSubtitles ? subtitles : [],
-        },
-      });
+      const motionPayload = {
+        audioUrl,
+        cornerBlur,
+        slides,
+        subtitles: showSubtitles ? subtitles : [],
+      };
+
+      if (draftEpisode && onPublishDraft) {
+        await onPublishDraft(draftEpisode.id, {
+          title: title.trim(),
+          episodeNumber: nextNum,
+          accessType,
+          durationSeconds: Math.max(1, Math.round(totalDuration)),
+          thumbnailUrl: slides[0]?.imageUrl,
+          motionData: motionPayload,
+          isPublished: true,
+        });
+      } else {
+        await onPublish({
+          seriesId,
+          episodeNumber: nextNum,
+          title: title.trim(),
+          accessType,
+          videoSource: 'motion',
+          sourceValue: '',
+          durationSeconds: Math.max(1, Math.round(totalDuration)),
+          thumbnailUrl: slides[0]?.imageUrl,
+          motionData: motionPayload,
+        });
+      }
       onBack();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to publish motion episode.');

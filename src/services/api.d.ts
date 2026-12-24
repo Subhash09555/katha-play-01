@@ -3,6 +3,7 @@ import type {
   AllowedEditorItem,
   CreateEpisodePayload,
   CreateSeriesPayload,
+  DraftEpisode,
   Episode,
   ImageKitAuthResponse,
   MediaStatusResponse,
@@ -71,6 +72,11 @@ export function createSeries(
   payload: CreateSeriesPayload
 ): Promise<{ series: Series; allSeries: Series[] }>;
 export function getAdminMediaStatus(): Promise<MediaStatusResponse>;
+export function getDraftEpisodes(): Promise<DraftEpisode[]>;
+export function updateEpisode(
+  episodeId: string,
+  payload: Record<string, unknown>
+): Promise<{ episode: Episode; allSeries: Series[] }>;
 export function getImageKitAuth(): Promise<ImageKitAuthResponse>;
 export function uploadThumbnailToImageKit(file: File, folder?: string): Promise<string>;
 export function requestThumbnailUploadSignature(

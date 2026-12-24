@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   CheckCircle2,
+  FileEdit,
   Film,
   ImagePlus,
   IndianRupee,
@@ -20,8 +21,10 @@ import {
   deleteSeriesById,
   getAdminMediaStatus,
   getAllowedEditors,
+  getDraftEpisodes,
   removeAllowedEditor,
   requestR2UploadUrl,
+  updateEpisode,
   uploadThumbnailToImageKit,
   uploadVideoToR2,
 } from '../services/api.js';
@@ -32,6 +35,7 @@ import type {
   AllowedEditorItem,
   CreateEpisodePayload,
   CreateSeriesPayload,
+  DraftEpisode,
   Series,
   UserRole,
   VideoSource,
@@ -62,11 +66,23 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
   const [feedback, setFeedback] = useState<string | null>(null);
   const [episodeMode, setEpisodeMode] = useState<'select' | 'motion' | 'legacy'>('select');
   const [r2Configured, setR2Configured] = useState(false);
+  const [drafts, setDrafts] = useState<DraftEpisode[]>([]);
+  const [loadingDrafts, setLoadingDrafts] = useState(false);
+  const [activeDraft, setActiveDraft] = useState<DraftEpisode | null>(null);
+
+  const loadDrafts = () => {
+    setLoadingDrafts(true);
+    getDraftEpisodes()
+      .then((list) => setDrafts(list))
+      .catch(() => setDrafts([]))
+      .finally(() => setLoadingDrafts(false));
+  };
 
   useEffect(() => {
     getAdminMediaStatus()
       .then((res) => setR2Configured(Boolean(res.r2Configured)))
       .catch(() => setR2Configured(false));
+    loadDrafts();
   }, []);
 
   // Manage Team / Editors (Admin ONLY)
@@ -329,10 +345,22 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
       <MotionEditor
         seriesList={seriesList}
         initialSeriesId={epSeriesId || seriesList[0]?.id}
-        onBack={() => setEpisodeMode('select')}
+        draftEpisode={activeDraft}
+        onBack={() => {
+          setActiveDraft(null);
+          setEpisodeMode('select');
+        }}
         onPublish={async (payload) => {
           await onAddEpisode(payload);
+          loadDrafts();
           showFeedback('Motion episode published successfully.');
+        }}
+        onPublishDraft={async (episodeId, payload) => {
+          await updateEpisode(episodeId, payload);
+          await onResetDemoData();
+          setActiveDraft(null);
+          loadDrafts();
+          showFeedback('Draft episode published live.');
         }}
       />
     );
@@ -856,6 +884,73 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
         </form>
         )}
       </div>
+
+      {/* Saved Drafts (from StoryMotion Studio or unfinished episodes) */}
+      <section className="rounded-2xl bg-[#16161E] border border-white/[0.08] p-5 sm:p-6 space-y-4">
+        <div className="flex items-center justify-between gap-3 pb-3 border-b border-white/[0.06]">
+          <div className="space-y-0.5">
+            <h2 className="font-display text-lg font-bold text-white flex items-center gap-2">
+              <FileEdit className="w-4 h-4 text-[#F59E0B]" />
+              <span>Saved Drafts</span>
+            </h2>
+            <p className="text-xs text-zinc-400">
+              Unpublished episodes exported from StoryMotion Studio. Open any draft to add MP3 audio, Auto-Sync, and publish.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={loadDrafts}
+            className="min-h-[34px] px-3 rounded-lg bg-[#0B0B0F] hover:bg-white/[0.08] border border-white/[0.08] text-xs font-semibold text-zinc-300 whitespace-nowrap shrink-0"
+          >
+            Refresh
+          </button>
+        </div>
+
+        {loadingDrafts ? (
+          <div className="py-6 text-center text-xs text-zinc-400 animate-pulse">
+            Loading saved drafts...
+          </div>
+        ) : drafts.length === 0 ? (
+          <p className="py-4 text-xs text-zinc-500">
+            No saved drafts yet. Export an episode from StoryMotion Studio to see it here.
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {drafts.map((draft) => {
+              const panelCount = draft.motionData?.slides?.length || 0;
+              return (
+                <div
+                  key={draft.id}
+                  className="flex items-center justify-between gap-3 rounded-xl bg-[#0B0B0F] border border-white/[0.08] p-3.5"
+                >
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <div className="flex items-center gap-2 text-[11px] font-semibold text-[#F59E0B] tabular-nums">
+                      <span className="truncate">{draft.seriesTitle}</span>
+                      <span className="text-zinc-600" aria-hidden="true">·</span>
+                      <span>EP {draft.episodeNumber}</span>
+                    </div>
+                    <p className="text-sm font-semibold text-white truncate">{draft.title}</p>
+                    <p className="text-[11px] text-zinc-500 tabular-nums">
+                      {panelCount} panel{panelCount === 1 ? '' : 's'}
+                      {draft.motionData?.audioUrl ? ' · Audio attached' : ' · Needs MP3 audio'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveDraft(draft);
+                      setEpisodeMode('motion');
+                    }}
+                    className="min-h-[38px] px-3.5 rounded-xl bg-[#F59E0B] hover:bg-[#FBBF24] text-[#0B0B0F] text-xs font-bold whitespace-nowrap shrink-0"
+                  >
+                    Open in Motion Editor
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
 
       {/* Catalogue Table */}
       <section className="rounded-2xl bg-[#16161E] border border-white/[0.08] overflow-hidden">
