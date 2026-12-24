@@ -12,9 +12,10 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import type { Episode, Series, UserState } from '../types';
+import type { Episode, MotionData, Series, UserState } from '../types';
 import { getEpisodePlaybackUrl, isEpisodeUnlocked } from '../services/api.js';
 import { CustomYouTubePlayer } from './CustomYouTubePlayer';
+import { MotionPlayer } from './MotionPlayer';
 
 interface VideoPlayerScreenProps {
   series: Series;
@@ -52,9 +53,10 @@ export const VideoPlayerScreen: React.FC<VideoPlayerScreenProps> = ({
   const [videoError, setVideoError] = useState(false);
   const [playbackError, setPlaybackError] = useState<string | null>(null);
   const [resolvedSource, setResolvedSource] = useState<{
-    type: 'youtube' | 'r2';
+    type: 'youtube' | 'r2' | 'motion';
     videoId?: string;
     streamUrl?: string;
+    motionData?: MotionData;
   } | null>(null);
   const [loadingPlayback, setLoadingPlayback] = useState(true);
 
@@ -77,6 +79,7 @@ export const VideoPlayerScreen: React.FC<VideoPlayerScreenProps> = ({
           type: res.type,
           videoId: res.videoId,
           streamUrl: res.streamUrl,
+          motionData: res.motionData,
         });
       })
       .catch((err) => {
@@ -208,6 +211,21 @@ export const VideoPlayerScreen: React.FC<VideoPlayerScreenProps> = ({
             </p>
             <p className="text-xs text-zinc-400 mt-1 max-w-sm">{playbackError}</p>
           </div>
+        ) : (resolvedSource?.type || episode.videoSource) === 'motion' ? (
+          <MotionPlayer
+            key={episode.id}
+            motionData={
+              resolvedSource?.motionData ||
+              episode.motionData || { audioUrl: '', cornerBlur: false, slides: [], subtitles: [] }
+            }
+            title={`${series.title} - Episode ${episode.episodeNumber}: ${episode.title}`}
+            initialTime={savedProgress?.currentTime || 0}
+            onProgress={(t, d) => onSaveProgress(series.id, episode, t, d)}
+            onEnded={() => {
+              const totalDur = episode.durationSeconds || 240;
+              onSaveProgress(series.id, episode, totalDur, totalDur);
+            }}
+          />
         ) : (resolvedSource?.type || episode.videoSource) === 'youtube' ? (
           <CustomYouTubePlayer
             key={episode.id}

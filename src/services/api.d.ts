@@ -5,6 +5,7 @@ import type {
   CreateSeriesPayload,
   Episode,
   ImageKitAuthResponse,
+  MediaStatusResponse,
   PlaybackResponse,
   R2UploadUrlResponse,
   RazorpayOrderResponse,
@@ -69,6 +70,7 @@ export function getAdminStats(): Promise<AdminStats>;
 export function createSeries(
   payload: CreateSeriesPayload
 ): Promise<{ series: Series; allSeries: Series[] }>;
+export function getAdminMediaStatus(): Promise<MediaStatusResponse>;
 export function getImageKitAuth(): Promise<ImageKitAuthResponse>;
 export function uploadThumbnailToImageKit(file: File, folder?: string): Promise<string>;
 export function requestThumbnailUploadSignature(

@@ -6,9 +6,11 @@ import {
   IndianRupee,
   Layers,
   Loader2,
+  Lock,
   Plus,
   RotateCcw,
   Shield,
+  Sparkles,
   Trash2,
   Upload,
   Users,
@@ -16,12 +18,14 @@ import {
 import {
   addAllowedEditor,
   deleteSeriesById,
+  getAdminMediaStatus,
   getAllowedEditors,
   removeAllowedEditor,
   requestR2UploadUrl,
   uploadThumbnailToImageKit,
   uploadVideoToR2,
 } from '../services/api.js';
+import { MotionEditor } from './MotionEditor';
 import type {
   AccessType,
   AdminStats,
@@ -56,6 +60,14 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
 }) => {
   const isAdmin = userRole === 'admin';
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [episodeMode, setEpisodeMode] = useState<'select' | 'motion' | 'legacy'>('select');
+  const [r2Configured, setR2Configured] = useState(false);
+
+  useEffect(() => {
+    getAdminMediaStatus()
+      .then((res) => setR2Configured(Boolean(res.r2Configured)))
+      .catch(() => setR2Configured(false));
+  }, []);
 
   // Manage Team / Editors (Admin ONLY)
   const [superAdminEmail, setSuperAdminEmail] = useState('subhashjgb9555@gmail.com');
@@ -312,6 +324,20 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
     }
   };
 
+  if (episodeMode === 'motion') {
+    return (
+      <MotionEditor
+        seriesList={seriesList}
+        initialSeriesId={epSeriesId || seriesList[0]?.id}
+        onBack={() => setEpisodeMode('select')}
+        onPublish={async (payload) => {
+          await onAddEpisode(payload);
+          showFeedback('Motion episode published successfully.');
+        }}
+      />
+    );
+  }
+
   return (
     <div className="space-y-8 pb-10">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -514,18 +540,98 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
           </button>
         </form>
 
-        {/* Form 2: Add Episode to Series */}
+        {/* Right Column: Episode Creation Mode Selector OR Direct Upload Form */}
+        {episodeMode === 'select' ? (
+          <div className="rounded-2xl bg-[#16161E] border border-white/[0.08] p-5 sm:p-6 space-y-4">
+            <div className="pb-3 border-b border-white/[0.06]">
+              <h2 className="font-display text-lg font-bold text-white">
+                Add Episode
+              </h2>
+              <p className="text-xs text-zinc-400 mt-0.5">
+                Choose a publishing mode to add a new episode to any series.
+              </p>
+            </div>
+
+            {/* Card 1: Motion Episode Editor (Admin & Editor) */}
+            <button
+              type="button"
+              onClick={() => setEpisodeMode('motion')}
+              className="w-full text-left rounded-2xl bg-[#0B0B0F] hover:bg-[#1F1F29] border border-[#F59E0B]/40 p-4 sm:p-5 space-y-2 transition-colors group"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-2 text-sm font-bold text-white group-hover:text-[#FBBF24]">
+                  <Sparkles className="w-4 h-4 text-[#F59E0B]" />
+                  <span>Motion Episode Editor</span>
+                </span>
+                <span className="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[10px] font-bold">
+                  Recommended
+                </span>
+              </div>
+              <p className="text-xs text-zinc-400 leading-relaxed">
+                Upload manhwa panels, add MP3 voiceover, auto-sync timing, and add crisp subtitles with the simple 3-tab editor.
+              </p>
+            </button>
+
+            {/* Card 2: Direct MP4 Upload (Cloudflare R2) — ADMIN ONLY */}
+            {isAdmin && (
+              r2Configured ? (
+                <button
+                  type="button"
+                  onClick={() => setEpisodeMode('legacy')}
+                  className="w-full text-left rounded-2xl bg-[#0B0B0F] hover:bg-[#1F1F29] border border-white/[0.1] p-4 sm:p-5 space-y-2 transition-colors group"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-2 text-sm font-bold text-white group-hover:text-[#FBBF24]">
+                      <Upload className="w-4 h-4 text-[#F59E0B]" />
+                      <span>Direct MP4 Upload (Cloudflare R2)</span>
+                    </span>
+                    <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 text-[10px] font-bold">
+                      Active
+                    </span>
+                  </div>
+                  <p className="text-xs text-zinc-400 leading-relaxed">
+                    Upload MP4 episodes directly to private Cloudflare R2 storage or link a YouTube Video ID.
+                  </p>
+                </button>
+              ) : (
+                <div className="w-full rounded-2xl bg-[#0B0B0F]/70 border border-dashed border-white/[0.12] p-4 sm:p-5 space-y-2 opacity-80">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-2 text-sm font-bold text-zinc-300">
+                      <Lock className="w-4 h-4 text-zinc-500" />
+                      <span>Direct MP4 Upload (Cloudflare R2)</span>
+                    </span>
+                    <span className="px-2 py-0.5 rounded bg-white/[0.06] text-zinc-400 text-[10px] font-bold">
+                      Coming Soon
+                    </span>
+                  </div>
+                  <p className="text-xs text-zinc-500 leading-relaxed">
+                    Configure R2 Billing &amp; set <code className="text-zinc-400">R2_BUCKET_NAME</code> on the backend to unlock direct presigned MP4 uploads.
+                  </p>
+                </div>
+              )
+            )}
+          </div>
+        ) : (
         <form
           onSubmit={handleEpisodeSubmit}
           className="rounded-2xl bg-[#16161E] border border-white/[0.08] p-5 sm:p-6 space-y-4"
         >
-          <div className="pb-3 border-b border-white/[0.06]">
-            <h2 className="font-display text-lg font-bold text-white">
-              Add Episode to Series
-            </h2>
-            <p className="text-xs text-zinc-400 mt-0.5">
-              Supports YouTube Video IDs (Free) and Cloudflare R2 MP4 URLs (Locked).
-            </p>
+          <div className="flex items-start justify-between gap-3 pb-3 border-b border-white/[0.06]">
+            <div>
+              <h2 className="font-display text-lg font-bold text-white">
+                Add Episode (R2 / YouTube)
+              </h2>
+              <p className="text-xs text-zinc-400 mt-0.5">
+                Supports Cloudflare R2 direct MP4 upload and YouTube Video IDs.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setEpisodeMode('select')}
+              className="text-xs font-semibold text-zinc-400 hover:text-white shrink-0"
+            >
+              Change Mode
+            </button>
           </div>
 
           <div className="space-y-1.5">
@@ -748,6 +854,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
             <span>{savingEpisode ? 'Adding...' : 'Add Episode'}</span>
           </button>
         </form>
+        )}
       </div>
 
       {/* Catalogue Table */}

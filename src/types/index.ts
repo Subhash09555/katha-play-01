@@ -1,7 +1,27 @@
 export type AccessType = 'free' | 'locked';
-export type VideoSource = 'youtube' | 'r2';
+export type VideoSource = 'youtube' | 'r2' | 'motion';
+export type MotionPreset = 'zoom-in' | 'zoom-out' | 'pan-left' | 'pan-right';
 export type AppTab = 'home' | 'library' | 'vip' | 'admin';
 export type UserRole = 'user' | 'editor' | 'admin';
+
+export interface MotionSlide {
+  imageUrl: string;
+  duration: number;
+  motion: MotionPreset;
+}
+
+export interface SubtitleCue {
+  start: number;
+  end: number;
+  text: string;
+}
+
+export interface MotionData {
+  audioUrl: string;
+  cornerBlur: boolean;
+  slides: MotionSlide[];
+  subtitles: SubtitleCue[];
+}
 
 export interface Episode {
   id: string;
@@ -14,6 +34,7 @@ export interface Episode {
   videoSource: VideoSource;
   videoUrl: string;
   youtubeId: string;
+  motionData?: MotionData;
   thumbnail: string;
   synopsis: string;
 }
@@ -97,18 +118,25 @@ export interface CreateEpisodePayload {
   videoSource: VideoSource;
   sourceValue: string;
   r2ObjectKey?: string;
+  motionData?: MotionData;
   thumbnailUrl?: string;
   synopsis?: string;
 }
 
 export interface PlaybackResponse {
-  type: 'youtube' | 'r2';
+  type: 'youtube' | 'r2' | 'motion';
   isFallback?: boolean;
   message?: string;
   videoId?: string;
   streamUrl?: string;
+  motionData?: MotionData;
   expiresIn?: number;
   episodeId: string;
+}
+
+export interface MediaStatusResponse {
+  r2Configured: boolean;
+  imagekitConfigured: boolean;
 }
 
 export interface ThumbnailUploadSignatureResponse {

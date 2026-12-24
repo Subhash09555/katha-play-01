@@ -337,6 +337,14 @@ export async function createSeries(payload) {
   return { series: data.series, allSeries };
 }
 
+export async function getAdminMediaStatus() {
+  try {
+    return await apiRequest('/admin/media-status');
+  } catch {
+    return { r2Configured: false, imagekitConfigured: false };
+  }
+}
+
 export async function getImageKitAuth() {
   return apiRequest('/admin/imagekit-auth');
 }
@@ -490,6 +498,7 @@ export async function addEpisodeToSeries(payload) {
       youtubeVideoId: payload.videoSource === 'youtube' ? payload.sourceValue : undefined,
       r2ObjectKey:
         payload.videoSource === 'r2' ? payload.r2ObjectKey || payload.sourceValue : undefined,
+      motionData: payload.videoSource === 'motion' ? payload.motionData : undefined,
       thumbnailUrl: payload.thumbnailUrl || undefined,
       synopsis: payload.synopsis,
     }),
