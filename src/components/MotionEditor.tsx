@@ -160,6 +160,8 @@ export const MotionEditor: React.FC<MotionEditorProps> = ({
   const [uploadingClips, setUploadingClips] = useState(false);
   const [uploadingAudio, setUploadingAudio] = useState(false);
   const [publishing, setPublishing] = useState(false);
+  const [imgErrorUrl, setImgErrorUrl] = useState<string | null>(null);
+  const [imgRetryNonce, setImgRetryNonce] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -193,6 +195,14 @@ export const MotionEditor: React.FC<MotionEditorProps> = ({
         Math.min(1, (currentTime - activePreviewSegment.start) / activePreviewSegment.duration)
       )
     : 0;
+
+  const activePreviewUrl = activePreviewSegment
+    ? normalizeSlideImageUrl(activePreviewSegment)
+    : '';
+
+  useEffect(() => {
+    setImgErrorUrl(null);
+  }, [activePreviewUrl]);
 
   const activeSubtitle = useMemo(() => {
     if (!showSubtitles) return null;
@@ -523,15 +533,41 @@ export const MotionEditor: React.FC<MotionEditorProps> = ({
       {/* 16:9 Live Preview Player */}
       <div className="relative w-full aspect-video rounded-2xl overflow-hidden bg-black border border-white/[0.1] shadow-2xl">
         {activePreviewSegment ? (
-          <img
-            src={normalizeSlideImageUrl(activePreviewSegment)}
-            alt={`Clip ${activePreviewSegment.index + 1}`}
-            referrerPolicy="no-referrer"
-            className="w-full h-full object-cover will-change-transform"
-            style={{
-              transform: getMotionTransform(activePreviewSegment.motion, slideProgress),
-            }}
-          />
+          imgErrorUrl === activePreviewUrl ? (
+            <div className="w-full h-full flex flex-col items-center justify-center p-5 text-center bg-[#16161E] gap-2.5">
+              <p className="text-xs font-semibold text-amber-300">
+                Panel image failed to load (Clip {activePreviewSegment.index + 1})
+              </p>
+              <p className="text-[11px] text-zinc-400 break-all max-w-md font-mono">
+                {activePreviewUrl || '(empty URL)'}
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setImgErrorUrl(null);
+                  setImgRetryNonce((n) => n + 1);
+                }}
+                className="min-h-[34px] px-4 rounded-lg bg-[#F59E0B] hover:bg-[#FBBF24] text-[#0B0B0F] text-xs font-bold"
+              >
+                Retry Image
+              </button>
+            </div>
+          ) : (
+            <img
+              key={`${activePreviewUrl}-${imgRetryNonce}`}
+              src={activePreviewUrl}
+              alt={`Clip ${activePreviewSegment.index + 1}`}
+              referrerPolicy="no-referrer"
+              onError={() => {
+                console.error('[MotionEditor img error]', activePreviewUrl);
+                setImgErrorUrl(activePreviewUrl);
+              }}
+              className="w-full h-full object-cover will-change-transform"
+              style={{
+                transform: getMotionTransform(activePreviewSegment.motion, slideProgress),
+              }}
+            />
+          )
         ) : (
           <div className="w-full h-full flex flex-col items-center justify-center text-zinc-500 gap-2">
             <ImagePlus className="w-8 h-8" />
