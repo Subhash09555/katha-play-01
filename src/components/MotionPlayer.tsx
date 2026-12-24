@@ -9,8 +9,65 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import type { MotionData, MotionPreset } from '../types';
+import type { BlurBoxConfig, MotionData, MotionPreset, SubtitleStyleConfig } from '../types';
 import { normalizeSlideImageUrl } from '../utils/mediaUrl';
+
+export const DEFAULT_BLUR_BOX: BlurBoxConfig = {
+  enabled: false,
+  x: 2,
+  y: 3,
+  w: 22,
+  h: 12,
+  blurPx: 12,
+};
+
+export const DEFAULT_SUBTITLE_STYLE: SubtitleStyleConfig = {
+  textColor: '#FFFFFF',
+  outlineEnabled: true,
+  outlineColor: '#DC2626',
+  outlineWidth: 2,
+  bgEnabled: false,
+  bgColor: '#000000',
+  bgOpacity: 65,
+  fontSize: 22,
+  bottomPercent: 14,
+};
+
+function hexToRgba(hex: string, opacityPercent: number): string {
+  const clean = hex.replace('#', '');
+  if (clean.length !== 6) return `rgba(0,0,0,${opacityPercent / 100})`;
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  return `rgba(${r},${g},${b},${Math.max(0, Math.min(1, opacityPercent / 100))})`;
+}
+
+export function buildSubtitleCssStyle(style: SubtitleStyleConfig): React.CSSProperties {
+  const css: React.CSSProperties = {
+    color: style.textColor || '#FFFFFF',
+    fontSize: `${Math.max(14, Math.min(42, style.fontSize || 22))}px`,
+    lineHeight: 1.25,
+    fontWeight: 700,
+    textAlign: 'center',
+    padding: style.bgEnabled ? '4px 12px' : '2px 8px',
+    borderRadius: style.bgEnabled ? '6px' : undefined,
+    backgroundColor: style.bgEnabled
+      ? hexToRgba(style.bgColor || '#000000', style.bgOpacity ?? 65)
+      : undefined,
+  };
+
+  if (style.outlineEnabled) {
+    const w = Math.max(0.5, Number(style.outlineWidth ?? 2));
+    const col = style.outlineColor || '#DC2626';
+    css.WebkitTextStroke = `${Math.min(w, 2.5)}px ${col}`;
+    css.paintOrder = 'stroke fill';
+    css.textShadow = `0 2px ${Math.round(w * 3 + 4)}px rgba(0,0,0,0.9), 0 0 ${Math.round(w * 4)}px ${col}`;
+  } else {
+    css.textShadow = '0 2px 6px rgba(0,0,0,0.9)';
+  }
+
+  return css;
+}
 
 interface MotionPlayerProps {
   motionData: MotionData;
@@ -221,6 +278,14 @@ export const MotionPlayer: React.FC<MotionPlayerProps> = ({
     }
   };
 
+  const resolvedBlurBox: BlurBoxConfig = motionData.blurBox
+    ? { ...DEFAULT_BLUR_BOX, ...motionData.blurBox }
+    : { ...DEFAULT_BLUR_BOX, enabled: Boolean(motionData.cornerBlur) };
+
+  const resolvedSubtitleStyle: SubtitleStyleConfig = motionData.subtitleStyle
+    ? { ...DEFAULT_SUBTITLE_STYLE, ...motionData.subtitleStyle }
+    : DEFAULT_SUBTITLE_STYLE;
+
   const progressPct = totalDuration > 0 ? Math.min(100, (currentTime / totalDuration) * 100) : 0;
 
   return (
@@ -261,10 +326,19 @@ export const MotionPlayer: React.FC<MotionPlayerProps> = ({
             }}
           />
 
-          {/* Optional Top-Left Corner Watermark Blur */}
-          {motionData.cornerBlur && (
+          {/* Configurable Watermark Blur Box (exact % position, size, and blurPx) */}
+          {resolvedBlurBox.enabled && (
             <div
-              className="pointer-events-none absolute top-2 left-2 w-24 h-10 sm:w-28 sm:h-11 rounded-md backdrop-blur-lg bg-black/25"
+              className="pointer-events-none absolute rounded-md"
+              style={{
+                left: `${resolvedBlurBox.x}%`,
+                top: `${resolvedBlurBox.y}%`,
+                width: `${resolvedBlurBox.w}%`,
+                height: `${resolvedBlurBox.h}%`,
+                backdropFilter: `blur(${resolvedBlurBox.blurPx}px)`,
+                WebkitBackdropFilter: `blur(${resolvedBlurBox.blurPx}px)`,
+                backgroundColor: 'rgba(0,0,0,0.18)',
+              }}
               aria-hidden="true"
             />
           )}
@@ -275,15 +349,13 @@ export const MotionPlayer: React.FC<MotionPlayerProps> = ({
         </div>
       )}
 
-      {/* Fixed OTT Bottom-Center Subtitles */}
+      {/* Styled Subtitles (matching MotionEditor preview identically) */}
       {activeSubtitle && (
-        <div className="pointer-events-none absolute inset-x-4 bottom-16 sm:bottom-20 flex justify-center z-20">
-          <p
-            className="max-w-[90%] text-center text-sm sm:text-lg font-bold text-white leading-snug px-3 py-1 rounded"
-            style={{
-              textShadow: '0 2px 6px rgba(0,0,0,0.95), 0 0 10px rgba(220,38,38,0.65)',
-            }}
-          >
+        <div
+          className="pointer-events-none absolute inset-x-4 flex justify-center z-20"
+          style={{ bottom: `${resolvedSubtitleStyle.bottomPercent}%` }}
+        >
+          <p className="max-w-[92%]" style={buildSubtitleCssStyle(resolvedSubtitleStyle)}>
             {activeSubtitle.text}
           </p>
         </div>

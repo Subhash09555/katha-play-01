@@ -5,6 +5,7 @@ import type { AppTab, UserState } from '../types';
 interface HeaderProps {
   activeTab: AppTab;
   onNavigate: (tab: AppTab) => void;
+  showInstallButton: boolean;
   onInstallClick: () => void;
   userState: UserState | null;
   onOpenAuth: () => void;
@@ -20,6 +21,7 @@ const NAV_ITEMS: { id: AppTab; label: string }[] = [
 export const Header: React.FC<HeaderProps> = ({
   activeTab,
   onNavigate,
+  showInstallButton,
   onInstallClick,
   userState,
   onOpenAuth,
@@ -90,14 +92,16 @@ export const Header: React.FC<HeaderProps> = ({
 
         {/* Zone 3: Install App & Profile Menu */}
         <div className="flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={onInstallClick}
-            className="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-lg bg-[#16161E] hover:bg-[#1F1F29] border border-white/[0.08] text-xs font-semibold text-zinc-100 transition-colors whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F59E0B]"
-          >
-            <Download className="w-3.5 h-3.5 text-[#F59E0B]" />
-            <span>Install App</span>
-          </button>
+          {showInstallButton && (
+            <button
+              type="button"
+              onClick={onInstallClick}
+              className="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-lg bg-[#16161E] hover:bg-[#1F1F29] border border-white/[0.08] text-xs font-semibold text-zinc-100 transition-colors whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F59E0B]"
+            >
+              <Download className="w-3.5 h-3.5 text-[#F59E0B]" />
+              <span>Install App</span>
+            </button>
+          )}
 
           <div className="relative" ref={menuRef}>
             <button

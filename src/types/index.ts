@@ -16,9 +16,32 @@ export interface SubtitleCue {
   text: string;
 }
 
+export interface BlurBoxConfig {
+  enabled: boolean;
+  x: number; // % from left (0-100)
+  y: number; // % from top (0-100)
+  w: number; // % width (4-100)
+  h: number; // % height (4-100)
+  blurPx: number; // backdrop blur px (2-40)
+}
+
+export interface SubtitleStyleConfig {
+  textColor: string;
+  outlineEnabled: boolean;
+  outlineColor: string;
+  outlineWidth: number; // px (0-8)
+  bgEnabled: boolean;
+  bgColor: string;
+  bgOpacity: number; // 0-100
+  fontSize: number; // px (14-42)
+  bottomPercent: number; // % from bottom (5-85)
+}
+
 export interface MotionData {
   audioUrl: string;
   cornerBlur: boolean;
+  blurBox?: BlurBoxConfig;
+  subtitleStyle?: SubtitleStyleConfig;
   slides: MotionSlide[];
   subtitles: SubtitleCue[];
 }

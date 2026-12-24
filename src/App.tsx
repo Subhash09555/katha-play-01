@@ -367,6 +367,7 @@ export default function App() {
       <Header
         activeTab={activeTab}
         onNavigate={handleNavigateTab}
+        showInstallButton={pwa.showInstallButton}
         onInstallClick={handleInstallClick}
         userState={userState}
         onOpenAuth={handleOpenAuth}
