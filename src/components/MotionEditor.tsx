@@ -5,6 +5,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  Copy,
   Film,
   ImagePlus,
   Loader2,
@@ -34,8 +35,11 @@ import { uploadThumbnailToImageKit } from '../services/api.js';
 import type {
   AccessType,
   BlurBoxConfig,
+  BlurBoxItem,
   CreateEpisodePayload,
   DraftEpisode,
+  LogoOverlayConfig,
+  LogoPosition,
   MotionPreset,
   MotionSlide,
   Series,
@@ -46,8 +50,10 @@ import { normalizeSlideImageUrl } from '../utils/mediaUrl';
 import {
   buildSubtitleCssStyle,
   DEFAULT_BLUR_BOX,
+  DEFAULT_LOGO_OVERLAY,
   DEFAULT_SUBTITLE_STYLE,
   getMotionTransform,
+  KathaPlayWatermarkLogo,
 } from './MotionPlayer';
 
 interface MotionEditorProps {
@@ -66,8 +72,16 @@ interface EditorSnapshot {
   subtitles: SubtitleCue[];
   audioUrl: string;
   blurBox: BlurBoxConfig;
+  logoOverlay: LogoOverlayConfig;
   subtitleStyle: SubtitleStyleConfig;
 }
+
+const LOGO_POSITIONS: { id: LogoPosition; label: string }[] = [
+  { id: 'top-right', label: 'Top-Right' },
+  { id: 'top-left', label: 'Top-Left' },
+  { id: 'bottom-right', label: 'Bottom-Right' },
+  { id: 'bottom-left', label: 'Bottom-Left' },
+];
 
 const MOTION_PRESETS: { id: MotionPreset; label: string }[] = [
   { id: 'zoom-in', label: 'Zoom In' },
@@ -208,12 +222,14 @@ export const MotionEditor: React.FC<MotionEditorProps> = ({
   const timelineScrollRef = useRef<HTMLDivElement | null>(null);
   const isProgrammaticScrollRef = useRef(false);
 
-  // Drag/resize state for interactive Blur Box
+  // Drag/resize state for interactive per-clip Blur Boxes
   const blurDragRef = useRef<{
+    boxId: string;
+    slideIdx: number;
     mode: 'move' | 'resize';
     startX: number;
     startY: number;
-    orig: BlurBoxConfig;
+    orig: BlurBoxItem;
   } | null>(null);
 
   const [seriesId, setSeriesId] = useState(
@@ -231,16 +247,44 @@ export const MotionEditor: React.FC<MotionEditorProps> = ({
 
   const [slides, setSlides] = useState<MotionSlide[]>(() => {
     const rawSlides = draftEpisode?.motionData?.slides || [];
+    const legacyBlur: BlurBoxItem | null = draftEpisode?.motionData?.blurBox?.enabled
+      ? {
+          id: 'blur-legacy-0',
+          x: draftEpisode.motionData.blurBox.x ?? 2,
+          y: draftEpisode.motionData.blurBox.y ?? 3,
+          w: draftEpisode.motionData.blurBox.w ?? 22,
+          h: draftEpisode.motionData.blurBox.h ?? 12,
+          blurPx: draftEpisode.motionData.blurBox.blurPx ?? 12,
+        }
+      : draftEpisode?.motionData?.cornerBlur
+        ? { id: 'blur-legacy-0', x: 2, y: 3, w: 22, h: 12, blurPx: 12 }
+        : null;
+
     return rawSlides.map((s) => ({
       imageUrl: normalizeSlideImageUrl(s as { imageUrl?: string; url?: string; src?: string }),
       duration: Math.max(0.5, Number(s.duration) || 3),
       motion: (['zoom-in', 'zoom-out', 'pan-left', 'pan-right', 'static'].includes(s.motion)
         ? s.motion
         : 'zoom-in') as MotionPreset,
+      blurBoxes:
+        Array.isArray(s.blurBoxes) && s.blurBoxes.length > 0
+          ? s.blurBoxes.map((b, i) => ({
+              id: b.id || `blur-${Date.now()}-${i}`,
+              x: Number(b.x ?? 2),
+              y: Number(b.y ?? 3),
+              w: Number(b.w ?? 22),
+              h: Number(b.h ?? 12),
+              blurPx: Number(b.blurPx ?? 12),
+            }))
+          : legacyBlur
+            ? [{ ...legacyBlur, id: `${legacyBlur.id}-${Math.random().toString(36).slice(2, 6)}` }]
+            : [],
     }));
   });
 
   const [selectedSlideIdx, setSelectedSlideIdx] = useState(0);
+  const [selectedBlurId, setSelectedBlurId] = useState<string | null>(null);
+  const [logoSettingsOpen, setLogoSettingsOpen] = useState(false);
   const [audioUrl, setAudioUrl] = useState(draftEpisode?.motionData?.audioUrl || '');
   const [audioFileName, setAudioFileName] = useState(
     draftEpisode?.motionData?.audioUrl ? 'Attached voiceover.mp3' : ''
@@ -255,6 +299,13 @@ export const MotionEditor: React.FC<MotionEditorProps> = ({
       ...DEFAULT_BLUR_BOX,
       enabled: Boolean(draftEpisode?.motionData?.cornerBlur),
     };
+  });
+
+  const [logoOverlay, setLogoOverlay] = useState<LogoOverlayConfig>(() => {
+    if (draftEpisode?.motionData?.logoOverlay) {
+      return { ...DEFAULT_LOGO_OVERLAY, ...draftEpisode.motionData.logoOverlay };
+    }
+    return DEFAULT_LOGO_OVERLAY;
   });
 
   const [subtitleStyle, setSubtitleStyle] = useState<SubtitleStyleConfig>(() => {
@@ -289,25 +340,33 @@ export const MotionEditor: React.FC<MotionEditorProps> = ({
     setPast((prev) => [
       ...prev.slice(-24),
       {
-        slides: slides.map((s) => ({ ...s })),
+        slides: slides.map((s) => ({
+          ...s,
+          blurBoxes: (s.blurBoxes || []).map((b) => ({ ...b })),
+        })),
         subtitles: subtitles.map((c) => ({ ...c })),
         audioUrl,
         blurBox: { ...blurBox },
+        logoOverlay: { ...logoOverlay },
         subtitleStyle: { ...subtitleStyle },
       },
     ]);
     setFuture([]);
-  }, [slides, subtitles, audioUrl, blurBox, subtitleStyle]);
+  }, [slides, subtitles, audioUrl, blurBox, logoOverlay, subtitleStyle]);
 
   const handleUndo = useCallback(() => {
     if (past.length === 0) return;
     const prevSnapshot = past[past.length - 1];
     setFuture((f) => [
       {
-        slides: slides.map((s) => ({ ...s })),
+        slides: slides.map((s) => ({
+          ...s,
+          blurBoxes: (s.blurBoxes || []).map((b) => ({ ...b })),
+        })),
         subtitles: subtitles.map((c) => ({ ...c })),
         audioUrl,
         blurBox: { ...blurBox },
+        logoOverlay: { ...logoOverlay },
         subtitleStyle: { ...subtitleStyle },
       },
       ...f.slice(0, 24),
@@ -317,8 +376,9 @@ export const MotionEditor: React.FC<MotionEditorProps> = ({
     setSubtitles(prevSnapshot.subtitles);
     setAudioUrl(prevSnapshot.audioUrl);
     setBlurBox(prevSnapshot.blurBox);
+    setLogoOverlay(prevSnapshot.logoOverlay);
     setSubtitleStyle(prevSnapshot.subtitleStyle);
-  }, [past, slides, subtitles, audioUrl, blurBox, subtitleStyle]);
+  }, [past, slides, subtitles, audioUrl, blurBox, logoOverlay, subtitleStyle]);
 
   const handleRedo = useCallback(() => {
     if (future.length === 0) return;
@@ -326,10 +386,14 @@ export const MotionEditor: React.FC<MotionEditorProps> = ({
     setPast((p) => [
       ...p.slice(-24),
       {
-        slides: slides.map((s) => ({ ...s })),
+        slides: slides.map((s) => ({
+          ...s,
+          blurBoxes: (s.blurBoxes || []).map((b) => ({ ...b })),
+        })),
         subtitles: subtitles.map((c) => ({ ...c })),
         audioUrl,
         blurBox: { ...blurBox },
+        logoOverlay: { ...logoOverlay },
         subtitleStyle: { ...subtitleStyle },
       },
     ]);
@@ -338,8 +402,9 @@ export const MotionEditor: React.FC<MotionEditorProps> = ({
     setSubtitles(nextSnapshot.subtitles);
     setAudioUrl(nextSnapshot.audioUrl);
     setBlurBox(nextSnapshot.blurBox);
+    setLogoOverlay(nextSnapshot.logoOverlay);
     setSubtitleStyle(nextSnapshot.subtitleStyle);
-  }, [future, slides, subtitles, audioUrl, blurBox, subtitleStyle]);
+  }, [future, slides, subtitles, audioUrl, blurBox, logoOverlay, subtitleStyle]);
 
   const [activeTab, setActiveTab] = useState<EditorTab>('clips');
   const [inspectorCollapsed, setInspectorCollapsed] = useState(false);
@@ -536,7 +601,7 @@ export const MotionEditor: React.FC<MotionEditorProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [togglePlay, seekTo, currentTime]);
 
-  // Interactive Blur Box Drag & Resize (Pointer Events: mouse + touch)
+  // Interactive Per-Clip Multi-Blur Box Drag & Resize (Pointer Events: mouse + touch)
   useEffect(() => {
     const onPointerMove = (e: PointerEvent) => {
       const drag = blurDragRef.current;
@@ -549,23 +614,27 @@ export const MotionEditor: React.FC<MotionEditorProps> = ({
       const dxPct = ((e.clientX - drag.startX) / rect.width) * 100;
       const dyPct = ((e.clientY - drag.startY) / rect.height) * 100;
 
-      if (drag.mode === 'move') {
-        const nextX = Math.max(0, Math.min(100 - drag.orig.w, drag.orig.x + dxPct));
-        const nextY = Math.max(0, Math.min(100 - drag.orig.h, drag.orig.y + dyPct));
-        setBlurBox((prev) => ({
-          ...prev,
-          x: Number(nextX.toFixed(1)),
-          y: Number(nextY.toFixed(1)),
-        }));
-      } else {
-        const nextW = Math.max(6, Math.min(100 - drag.orig.x, drag.orig.w + dxPct));
-        const nextH = Math.max(6, Math.min(100 - drag.orig.y, drag.orig.h + dyPct));
-        setBlurBox((prev) => ({
-          ...prev,
-          w: Number(nextW.toFixed(1)),
-          h: Number(nextH.toFixed(1)),
-        }));
-      }
+      setSlides((prev) =>
+        prev.map((slide, sIdx) => {
+          if (sIdx !== drag.slideIdx) return slide;
+          const nextBoxes = (slide.blurBoxes || []).map((b) => {
+            if (b.id !== drag.boxId) return b;
+            if (drag.mode === 'move') {
+              return {
+                ...b,
+                x: Number(Math.max(0, Math.min(100 - drag.orig.w, drag.orig.x + dxPct)).toFixed(1)),
+                y: Number(Math.max(0, Math.min(100 - drag.orig.h, drag.orig.y + dyPct)).toFixed(1)),
+              };
+            }
+            return {
+              ...b,
+              w: Number(Math.max(6, Math.min(100 - drag.orig.x, drag.orig.w + dxPct)).toFixed(1)),
+              h: Number(Math.max(6, Math.min(100 - drag.orig.y, drag.orig.h + dyPct)).toFixed(1)),
+            };
+          });
+          return { ...slide, blurBoxes: nextBoxes };
+        })
+      );
     };
 
     const onPointerUp = () => {
@@ -584,17 +653,101 @@ export const MotionEditor: React.FC<MotionEditorProps> = ({
 
   const startBlurInteraction = (
     e: React.PointerEvent,
+    boxItem: BlurBoxItem,
     mode: 'move' | 'resize'
   ) => {
     e.stopPropagation();
     e.preventDefault();
+    const slideIdx = activePreviewSegment?.index ?? selectedSlideIdx;
+    setSelectedSlideIdx(slideIdx);
+    setSelectedBlurId(boxItem.id);
     pushHistory();
     blurDragRef.current = {
+      boxId: boxItem.id,
+      slideIdx,
       mode,
       startX: e.clientX,
       startY: e.clientY,
-      orig: { ...blurBox },
+      orig: { ...boxItem },
     };
+  };
+
+  const addBlurBoxToCurrentClip = () => {
+    if (!selectedSlide) return;
+    pushHistory();
+    const existing = selectedSlide.blurBoxes || [];
+    const offset = (existing.length % 4) * 6;
+    const newBox: BlurBoxItem = {
+      id: `blur-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      x: Math.min(70, 4 + offset),
+      y: Math.min(70, 5 + offset),
+      w: 22,
+      h: 12,
+      blurPx: 12,
+    };
+    setSlides((prev) =>
+      prev.map((s, idx) =>
+        idx === selectedSlideIdx ? { ...s, blurBoxes: [...(s.blurBoxes || []), newBox] } : s
+      )
+    );
+    setSelectedBlurId(newBox.id);
+    flash('Added blur box to current clip');
+  };
+
+  const deleteBlurBoxFromCurrentClip = (boxId: string) => {
+    pushHistory();
+    setSlides((prev) =>
+      prev.map((s, idx) =>
+        idx === selectedSlideIdx
+          ? { ...s, blurBoxes: (s.blurBoxes || []).filter((b) => b.id !== boxId) }
+          : s
+      )
+    );
+    setSelectedBlurId((prev) => (prev === boxId ? null : prev));
+  };
+
+  const applyBlurBoxesToAllClips = () => {
+    if (!selectedSlide) return;
+    const templateBoxes = selectedSlide.blurBoxes || [];
+    pushHistory();
+    setSlides((prev) =>
+      prev.map((s, idx) =>
+        idx === selectedSlideIdx
+          ? s
+          : {
+              ...s,
+              blurBoxes: templateBoxes.map((b, i) => ({
+                ...b,
+                id: `blur-${idx}-${i}-${Date.now()}`,
+              })),
+            }
+      )
+    );
+    flash(
+      templateBoxes.length > 0
+        ? `Copied ${templateBoxes.length} blur box(es) to all clips`
+        : 'Cleared blur boxes from all clips'
+    );
+  };
+
+  const duplicateSelectedClip = () => {
+    if (!selectedSlide) return;
+    pushHistory();
+    const cloned: MotionSlide = {
+      ...selectedSlide,
+      blurBoxes: (selectedSlide.blurBoxes || []).map((b, i) => ({
+        ...b,
+        id: `blur-dup-${Date.now()}-${i}`,
+      })),
+    };
+    const insertIdx = selectedSlideIdx + 1;
+    setSlides((prev) => {
+      const next = [...prev];
+      next.splice(insertIdx, 0, cloned);
+      return next;
+    });
+    setSelectedSlideIdx(insertIdx);
+    flash(`Duplicated Clip #${selectedSlideIdx + 1}`);
   };
 
   // Upload handlers
@@ -735,8 +888,9 @@ export const MotionEditor: React.FC<MotionEditorProps> = ({
     const nextNum = Number(episodeNumber) || (targetSeries ? targetSeries.episodes.length + 1 : 1);
     const motionPayload = {
       audioUrl,
-      cornerBlur: blurBox.enabled,
+      cornerBlur: (slides.some((s) => (s.blurBoxes?.length || 0) > 0)),
       blurBox,
+      logoOverlay,
       subtitleStyle,
       slides,
       subtitles: showSubtitles ? subtitles : [],
@@ -791,6 +945,11 @@ export const MotionEditor: React.FC<MotionEditorProps> = ({
     }
     return ticks;
   }, [totalDuration, pxPerSec]);
+
+  const currentClipBlurBoxes = selectedSlide?.blurBoxes || [];
+  const activePreviewBlurBoxes = activePreviewSegment?.blurBoxes || [];
+  const selectedBlurBox =
+    currentClipBlurBoxes.find((b) => b.id === selectedBlurId) || currentClipBlurBoxes[0] || null;
 
   const currentMotionLabel =
     MOTION_PRESETS.find((m) => m.id === selectedSlide?.motion)?.label || 'Zoom In';
@@ -848,6 +1007,15 @@ export const MotionEditor: React.FC<MotionEditorProps> = ({
                   </span>
                 </div>
                 <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={duplicateSelectedClip}
+                    className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-zinc-200"
+                    aria-label="Duplicate clip"
+                    title="Duplicate clip"
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                  </button>
                   <button
                     type="button"
                     disabled={selectedSlideIdx === 0}
@@ -990,11 +1158,11 @@ export const MotionEditor: React.FC<MotionEditorProps> = ({
             </label>
           )}
 
-          {/* Collapsed Dropdown: Batch, Upload & Frame Tools (includes Blur Box controls) */}
+          {/* Collapsed Dropdown: Batch, Upload, Multi-Blur & App Logo */}
           <CollapsibleDropdown
             icon={<Settings2 className="w-3.5 h-3.5" />}
             title="Batch, Upload & Frame Tools"
-            summary={`${slides.length} clips · ${currentMotionLabel} · Blur ${blurBox.enabled ? 'On' : 'Off'}`}
+            summary={`${slides.length} clips · ${currentClipBlurBoxes.length} blur · Logo ${logoOverlay.enabled ? 'On' : 'Off'}`}
           >
             <div className="grid grid-cols-2 gap-2">
               <label className="col-span-2 flex items-center justify-center gap-2 h-9 rounded-lg bg-[#F59E0B] hover:bg-[#FBBF24] text-[#090C15] text-xs font-bold cursor-pointer">
@@ -1034,60 +1202,188 @@ export const MotionEditor: React.FC<MotionEditorProps> = ({
               </button>
             </div>
 
-            {/* Interactive Blur Box Controls */}
+            {/* Per-Clip Multi-Blur Boxes Controls */}
             <div className="rounded-lg bg-[#090C15] border border-white/[0.08] p-2.5 space-y-2.5">
-              <label className="flex items-center justify-between cursor-pointer">
+              <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-semibold text-zinc-200">
-                  Watermark Blur Box
+                  Blur Boxes (Clip #{selectedSlideIdx + 1})
                 </span>
-                <input
-                  type="checkbox"
-                  checked={blurBox.enabled}
-                  onChange={(e) => {
-                    pushHistory();
-                    setBlurBox((prev) => ({ ...prev, enabled: e.target.checked }));
-                  }}
-                  className="accent-[#F59E0B] w-4 h-4"
-                />
-              </label>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={!selectedSlide}
+                    onClick={addBlurBoxToCurrentClip}
+                    className="inline-flex items-center gap-1 h-7 px-2 rounded-lg bg-[#2563EB] hover:bg-blue-500 disabled:opacity-40 text-[10px] font-bold text-white whitespace-nowrap"
+                  >
+                    <Plus className="w-3 h-3" />
+                    <span>Add Blur Box</span>
+                  </button>
+                </div>
+              </div>
 
-              {blurBox.enabled && (
-                <>
-                  <div className="space-y-1">
-                    <div className="flex items-center justify-between text-[11px]">
-                      <span className="text-zinc-400">Blur Strength</span>
-                      <span className="text-[#F59E0B] font-bold tabular-nums">
-                        {blurBox.blurPx}px
-                      </span>
+              {currentClipBlurBoxes.length > 0 ? (
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {currentClipBlurBoxes.map((b, idx) => (
+                      <div
+                        key={b.id}
+                        className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-semibold border ${
+                          selectedBlurBox?.id === b.id
+                            ? 'bg-[#F59E0B]/20 border-[#F59E0B] text-[#FDE68A]'
+                            : 'bg-white/[0.04] border-white/10 text-zinc-300'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setSelectedBlurId(b.id)}
+                          className="tabular-nums"
+                        >
+                          Box {idx + 1} ({b.blurPx}px)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => deleteBlurBoxFromCurrentClip(b.id)}
+                          className="text-red-400 hover:text-red-300 ml-0.5"
+                          aria-label={`Delete blur box ${idx + 1}`}
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+
+                  {selectedBlurBox && (
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="text-zinc-400">Selected Blur Strength</span>
+                        <span className="text-[#F59E0B] font-bold tabular-nums">
+                          {selectedBlurBox.blurPx}px
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={2}
+                        max={40}
+                        step={1}
+                        value={selectedBlurBox.blurPx}
+                        onChange={(e) => {
+                          const nextPx = Number(e.target.value);
+                          setSlides((prev) =>
+                            prev.map((s, sIdx) =>
+                              sIdx !== selectedSlideIdx
+                                ? s
+                                : {
+                                    ...s,
+                                    blurBoxes: (s.blurBoxes || []).map((b) =>
+                                      b.id === selectedBlurBox.id ? { ...b, blurPx: nextPx } : b
+                                    ),
+                                  }
+                            )
+                          );
+                        }}
+                        className="w-full h-1.5 accent-[#F59E0B]"
+                      />
                     </div>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={applyBlurBoxesToAllClips}
+                    className="w-full h-8 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-[11px] font-semibold text-zinc-100"
+                  >
+                    Apply Blur to All Clips
+                  </button>
+                </div>
+              ) : (
+                <p className="text-[10px] text-zinc-500">
+                  No blur boxes on this clip. Tap <strong className="text-zinc-300">+ Add Blur Box</strong> to cover a watermark.
+                </p>
+              )}
+            </div>
+
+            {/* App Logo Overlay Controls */}
+            <div className="rounded-lg bg-[#090C15] border border-white/[0.08] p-2.5 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <label className="inline-flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={logoOverlay.enabled}
+                    onChange={(e) => {
+                      pushHistory();
+                      setLogoOverlay((prev) => ({ ...prev, enabled: e.target.checked }));
+                    }}
+                    className="accent-[#F59E0B] w-4 h-4"
+                  />
+                  <span className="text-xs font-semibold text-zinc-200">Show App Logo</span>
+                </label>
+
+                <button
+                  type="button"
+                  onClick={() => setLogoSettingsOpen((o) => !o)}
+                  className={`inline-flex items-center justify-center w-7 h-7 rounded-lg transition-colors ${
+                    logoSettingsOpen
+                      ? 'bg-[#F59E0B]/20 text-[#F59E0B]'
+                      : 'bg-white/[0.06] text-zinc-300 hover:bg-white/[0.12]'
+                  }`}
+                  aria-label="App logo settings"
+                >
+                  <Settings2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              {logoSettingsOpen && logoOverlay.enabled && (
+                <div className="space-y-2.5 pt-1 border-t border-white/[0.06]">
+                  <div className="flex items-center gap-2 text-[10px] text-zinc-400">
+                    <span className="w-14 shrink-0">Size</span>
                     <input
                       type="range"
-                      min={2}
-                      max={40}
+                      min={6}
+                      max={24}
                       step={1}
-                      value={blurBox.blurPx}
+                      value={logoOverlay.size}
                       onChange={(e) =>
-                        setBlurBox((prev) => ({ ...prev, blurPx: Number(e.target.value) }))
+                        setLogoOverlay((prev) => ({ ...prev, size: Number(e.target.value) }))
                       }
-                      className="w-full h-1.5 accent-[#F59E0B]"
+                      className="flex-1 accent-[#F59E0B]"
                     />
-                  </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[10px] text-zinc-500 tabular-nums">
-                      Drag &amp; resize box on preview
+                    <span className="tabular-nums text-[#F59E0B] w-8 text-right">
+                      {logoOverlay.size}%
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        pushHistory();
-                        setBlurBox({ ...DEFAULT_BLUR_BOX, enabled: true });
-                      }}
-                      className="px-2 py-1 rounded bg-white/[0.06] hover:bg-white/[0.12] text-[10px] font-semibold text-zinc-200 whitespace-nowrap"
-                    >
-                      Reset Position
-                    </button>
                   </div>
-                </>
+                  <div className="flex items-center gap-2 text-[10px] text-zinc-400">
+                    <span className="w-14 shrink-0">Opacity</span>
+                    <input
+                      type="range"
+                      min={0.1}
+                      max={1}
+                      step={0.05}
+                      value={logoOverlay.opacity}
+                      onChange={(e) =>
+                        setLogoOverlay((prev) => ({ ...prev, opacity: Number(e.target.value) }))
+                      }
+                      className="flex-1 accent-[#F59E0B]"
+                    />
+                    <span className="tabular-nums text-[#F59E0B] w-8 text-right">
+                      {Math.round(logoOverlay.opacity * 100)}%
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {LOGO_POSITIONS.map((pos) => (
+                      <button
+                        key={pos.id}
+                        type="button"
+                        onClick={() => setLogoOverlay((prev) => ({ ...prev, position: pos.id }))}
+                        className={`h-7 px-2 rounded-lg text-[10px] font-semibold ${
+                          logoOverlay.position === pos.id
+                            ? 'bg-[#F59E0B] text-[#090C15]'
+                            : 'bg-white/[0.05] text-zinc-300 hover:bg-white/[0.1]'
+                        }`}
+                      >
+                        {pos.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               )}
             </div>
 
@@ -1704,30 +2000,42 @@ export const MotionEditor: React.FC<MotionEditorProps> = ({
                 </button>
               )}
 
-              {/* Interactive Draggable & Resizable Blur Box */}
-              {blurBox.enabled && (
-                <div
-                  onPointerDown={(e) => startBlurInteraction(e, 'move')}
-                  style={{
-                    left: `${blurBox.x}%`,
-                    top: `${blurBox.y}%`,
-                    width: `${blurBox.w}%`,
-                    height: `${blurBox.h}%`,
-                    backdropFilter: `blur(${blurBox.blurPx}px)`,
-                    WebkitBackdropFilter: `blur(${blurBox.blurPx}px)`,
-                    backgroundColor: 'rgba(0,0,0,0.2)',
-                  }}
-                  className="absolute z-20 rounded-md border border-dashed border-[#F59E0B]/80 cursor-move touch-none select-none"
-                  title="Drag to move blur box"
-                >
-                  {/* Bottom-Right Resize Handle */}
+              {/* Interactive Multi-Blur Boxes (per-clip, draggable & resizable independently) */}
+              {activePreviewBlurBoxes.map((b) => {
+                const isSelected = selectedBlurBox?.id === b.id;
+                return (
                   <div
-                    onPointerDown={(e) => startBlurInteraction(e, 'resize')}
-                    className="absolute -right-1.5 -bottom-1.5 w-4 h-4 rounded-sm bg-[#F59E0B] border border-[#090C15] cursor-se-resize touch-none shadow"
-                    title="Drag to resize blur box"
-                  />
-                </div>
-              )}
+                    key={b.id}
+                    onPointerDown={(e) => startBlurInteraction(e, b, 'move')}
+                    style={{
+                      left: `${b.x}%`,
+                      top: `${b.y}%`,
+                      width: `${b.w}%`,
+                      height: `${b.h}%`,
+                      backdropFilter: `blur(${b.blurPx}px)`,
+                      WebkitBackdropFilter: `blur(${b.blurPx}px)`,
+                      backgroundColor: 'rgba(0,0,0,0.2)',
+                    }}
+                    className={`absolute z-20 rounded-md border cursor-move touch-none select-none ${
+                      isSelected
+                        ? 'border-dashed border-[#F59E0B] ring-1 ring-[#F59E0B]/40'
+                        : 'border-dashed border-white/40 hover:border-white/70'
+                    }`}
+                    title="Tap to select, drag to move"
+                  >
+                    {isSelected && (
+                      <div
+                        onPointerDown={(e) => startBlurInteraction(e, b, 'resize')}
+                        className="absolute -right-1.5 -bottom-1.5 w-4 h-4 rounded-sm bg-[#F59E0B] border border-[#090C15] cursor-se-resize touch-none shadow"
+                        title="Drag to resize blur box"
+                      />
+                    )}
+                  </div>
+                );
+              })}
+
+              {/* Default KathaPlay App Logo Watermark Overlay */}
+              <KathaPlayWatermarkLogo config={logoOverlay} />
 
               {/* Live Styled Subtitles (matching Viewer MotionPlayer identically) */}
               {activeSubtitle && (

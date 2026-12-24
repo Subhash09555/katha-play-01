@@ -4,10 +4,29 @@ export type MotionPreset = 'zoom-in' | 'zoom-out' | 'pan-left' | 'pan-right' | '
 export type AppTab = 'home' | 'library' | 'vip' | 'admin';
 export type UserRole = 'user' | 'editor' | 'admin';
 
+export interface BlurBoxItem {
+  id: string;
+  x: number; // % from left (0-100)
+  y: number; // % from top (0-100)
+  w: number; // % width (4-100)
+  h: number; // % height (4-100)
+  blurPx: number; // backdrop blur px (2-40)
+}
+
+export type LogoPosition = 'top-right' | 'top-left' | 'bottom-right' | 'bottom-left';
+
+export interface LogoOverlayConfig {
+  enabled: boolean;
+  position: LogoPosition;
+  size: number; // % of video width (6-24)
+  opacity: number; // 0.1-1
+}
+
 export interface MotionSlide {
   imageUrl: string;
   duration: number;
   motion: MotionPreset;
+  blurBoxes?: BlurBoxItem[];
 }
 
 export interface SubtitleCue {
@@ -41,6 +60,7 @@ export interface MotionData {
   audioUrl: string;
   cornerBlur: boolean;
   blurBox?: BlurBoxConfig;
+  logoOverlay?: LogoOverlayConfig;
   subtitleStyle?: SubtitleStyleConfig;
   slides: MotionSlide[];
   subtitles: SubtitleCue[];

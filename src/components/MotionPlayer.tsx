@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Maximize2,
   Minimize2,
@@ -9,7 +9,15 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import type { BlurBoxConfig, MotionData, MotionPreset, SubtitleStyleConfig } from '../types';
+import type {
+  BlurBoxConfig,
+  BlurBoxItem,
+  LogoOverlayConfig,
+  LogoPosition,
+  MotionData,
+  MotionPreset,
+  SubtitleStyleConfig,
+} from '../types';
 import { normalizeSlideImageUrl } from '../utils/mediaUrl';
 
 export const DEFAULT_BLUR_BOX: BlurBoxConfig = {
@@ -19,6 +27,13 @@ export const DEFAULT_BLUR_BOX: BlurBoxConfig = {
   w: 22,
   h: 12,
   blurPx: 12,
+};
+
+export const DEFAULT_LOGO_OVERLAY: LogoOverlayConfig = {
+  enabled: true,
+  position: 'top-right',
+  size: 12,
+  opacity: 0.85,
 };
 
 export const DEFAULT_SUBTITLE_STYLE: SubtitleStyleConfig = {
@@ -31,6 +46,49 @@ export const DEFAULT_SUBTITLE_STYLE: SubtitleStyleConfig = {
   bgOpacity: 65,
   fontSize: 22,
   bottomPercent: 14,
+};
+
+export function getLogoPositionStyle(position: LogoPosition): React.CSSProperties {
+  switch (position) {
+    case 'top-left':
+      return { top: '4%', left: '3%' };
+    case 'bottom-right':
+      return { bottom: '12%', right: '3%' };
+    case 'bottom-left':
+      return { bottom: '12%', left: '3%' };
+    case 'top-right':
+    default:
+      return { top: '4%', right: '3%' };
+  }
+}
+
+export const KathaPlayWatermarkLogo: React.FC<{ config: LogoOverlayConfig }> = ({ config }) => {
+  if (!config.enabled) return null;
+  const sizePct = Math.max(6, Math.min(24, Number(config.size ?? 12)));
+  const opacity = Math.max(0.1, Math.min(1, Number(config.opacity ?? 0.85)));
+
+  return (
+    <div
+      className="pointer-events-none absolute z-20 flex items-center gap-1 rounded-md bg-black/35 backdrop-blur-sm border border-white/10 px-1.5 py-0.5 select-none"
+      style={{
+        ...getLogoPositionStyle(config.position || 'top-right'),
+        width: `${sizePct}%`,
+        minWidth: '58px',
+        maxWidth: '160px',
+        opacity,
+      }}
+      aria-hidden="true"
+    >
+      <span className="inline-flex aspect-square w-[22%] min-w-[14px] items-center justify-center rounded bg-[#F59E0B] text-[#0B0B0F] shrink-0">
+        <svg viewBox="0 0 24 24" className="w-[65%] h-[65%] fill-current">
+          <path d="M6.5 4.75a.75.75 0 0 1 1.13-.65l11.5 7.25a.75.75 0 0 1 0 1.3l-11.5 7.25A.75.75 0 0 1 6.5 19.25V4.75Z" />
+        </svg>
+      </span>
+      <span className="font-display font-bold tracking-tight text-white text-[clamp(8px,1.2vw,14px)] truncate leading-none">
+        KathaPlay
+      </span>
+    </div>
+  );
 };
 
 function hexToRgba(hex: string, opacityPercent: number): string {
@@ -69,22 +127,6 @@ export function buildSubtitleCssStyle(style: SubtitleStyleConfig): React.CSSProp
   return css;
 }
 
-interface MotionPlayerProps {
-  motionData: MotionData;
-  title: string;
-  initialTime?: number;
-  showSubtitles?: boolean;
-  onProgress?: (currentTime: number, duration: number) => void;
-  onEnded?: () => void;
-}
-
-function formatTime(sec: number): string {
-  const s = Math.max(0, Math.floor(sec || 0));
-  const mins = Math.floor(s / 60);
-  const rem = s % 60;
-  return `${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
-}
-
 export function getMotionTransform(preset: MotionPreset, progress: number): string {
   const t = Math.max(0, Math.min(1, progress));
   switch (preset) {
@@ -102,6 +144,22 @@ export function getMotionTransform(preset: MotionPreset, progress: number): stri
   }
 }
 
+interface MotionPlayerProps {
+  motionData: MotionData;
+  title: string;
+  initialTime?: number;
+  showSubtitles?: boolean;
+  onProgress?: (currentTime: number, duration: number) => void;
+  onEnded?: () => void;
+}
+
+function formatTime(sec: number): string {
+  const s = Math.max(0, Math.floor(sec || 0));
+  const mins = Math.floor(s / 60);
+  const rem = s % 60;
+  return `${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+}
+
 export const MotionPlayer: React.FC<MotionPlayerProps> = ({
   motionData,
   title,
@@ -115,6 +173,7 @@ export const MotionPlayer: React.FC<MotionPlayerProps> = ({
   const rafRef = useRef<number | null>(null);
   const lastFrameRef = useRef<number>(0);
   const lastSavedRef = useRef<number>(0);
+  const hideControlsTimerRef = useRef<number | null>(null);
 
   const slides = motionData.slides || [];
   const subtitles = motionData.subtitles || [];
@@ -137,6 +196,33 @@ export const MotionPlayer: React.FC<MotionPlayerProps> = ({
     Math.max(0, Math.min(initialTime || 0, totalDuration))
   );
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [controlsVisible, setControlsVisible] = useState(true);
+
+  const clearHideTimer = () => {
+    if (hideControlsTimerRef.current) {
+      window.clearTimeout(hideControlsTimerRef.current);
+      hideControlsTimerRef.current = null;
+    }
+  };
+
+  const scheduleHideControls = useCallback(() => {
+    clearHideTimer();
+    hideControlsTimerRef.current = window.setTimeout(() => {
+      setControlsVisible(false);
+    }, 2500);
+  }, []);
+
+  // Auto-hide controls after 2.5s while playing; keep visible when paused/ended
+  useEffect(() => {
+    if (isPlaying) {
+      setControlsVisible(true);
+      scheduleHideControls();
+    } else {
+      clearHideTimer();
+      setControlsVisible(true);
+    }
+    return clearHideTimer;
+  }, [isPlaying, scheduleHideControls]);
 
   // Determine current slide & local progress
   const activeSegment = useMemo(() => {
@@ -171,6 +257,37 @@ export const MotionPlayer: React.FC<MotionPlayerProps> = ({
     return subtitles.find((cue) => currentTime >= cue.start && currentTime <= cue.end) || null;
   }, [subtitles, currentTime, showSubtitles]);
 
+  // Active blur boxes (per-clip blurBoxes first, backward-compatible with legacy blurBox/cornerBlur)
+  const activeBlurBoxes: BlurBoxItem[] = useMemo(() => {
+    if (activeSegment && Array.isArray(activeSegment.blurBoxes) && activeSegment.blurBoxes.length > 0) {
+      return activeSegment.blurBoxes;
+    }
+    if (motionData.blurBox?.enabled) {
+      return [
+        {
+          id: 'legacy-blur',
+          x: motionData.blurBox.x ?? 2,
+          y: motionData.blurBox.y ?? 3,
+          w: motionData.blurBox.w ?? 22,
+          h: motionData.blurBox.h ?? 12,
+          blurPx: motionData.blurBox.blurPx ?? 12,
+        },
+      ];
+    }
+    if (motionData.cornerBlur) {
+      return [{ id: 'legacy-corner', x: 2, y: 3, w: 22, h: 12, blurPx: 12 }];
+    }
+    return [];
+  }, [activeSegment, motionData.blurBox, motionData.cornerBlur]);
+
+  const resolvedSubtitleStyle: SubtitleStyleConfig = motionData.subtitleStyle
+    ? { ...DEFAULT_SUBTITLE_STYLE, ...motionData.subtitleStyle }
+    : DEFAULT_SUBTITLE_STYLE;
+
+  const resolvedLogoOverlay: LogoOverlayConfig = motionData.logoOverlay
+    ? { ...DEFAULT_LOGO_OVERLAY, ...motionData.logoOverlay }
+    : DEFAULT_LOGO_OVERLAY;
+
   // Sync audio clock or fallback RAF timer when playing
   useEffect(() => {
     if (!isPlaying) {
@@ -189,7 +306,6 @@ export const MotionPlayer: React.FC<MotionPlayerProps> = ({
       } else {
         const dt = (now - lastFrameRef.current) / 1000;
         lastFrameRef.current = now;
-        nextTime = currentTime + dt;
         setCurrentTime((prev) => {
           const updated = prev + dt;
           if (updated >= totalDuration) {
@@ -230,8 +346,19 @@ export const MotionPlayer: React.FC<MotionPlayerProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isPlaying, hasAudio, totalDuration]);
 
+  // Listen for fullscreen changes & unlock orientation on exit
   useEffect(() => {
-    const onFs = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    const onFs = () => {
+      const fsActive = Boolean(document.fullscreenElement);
+      setIsFullscreen(fsActive);
+      if (!fsActive) {
+        try {
+          (screen.orientation as { unlock?: () => void })?.unlock?.();
+        } catch {
+          // Ignore unsupported orientation APIs
+        }
+      }
+    };
     document.addEventListener('fullscreenchange', onFs);
     return () => document.removeEventListener('fullscreenchange', onFs);
   }, []);
@@ -243,6 +370,7 @@ export const MotionPlayer: React.FC<MotionPlayerProps> = ({
       audioRef.current.currentTime = clamped;
     }
     onProgress?.(clamped, totalDuration);
+    if (isPlaying) scheduleHideControls();
   };
 
   const togglePlay = () => {
@@ -250,15 +378,31 @@ export const MotionPlayer: React.FC<MotionPlayerProps> = ({
     if (isPlaying) {
       audio?.pause();
       setIsPlaying(false);
+      setControlsVisible(true);
     } else {
-      if (currentTime >= totalDuration - 0.1) {
-        seekTo(0);
-      }
+      const startAt = currentTime >= totalDuration - 0.1 ? 0 : currentTime;
+      if (currentTime >= totalDuration - 0.1) seekTo(0);
       if (audio && hasAudio) {
-        audio.currentTime = currentTime >= totalDuration - 0.1 ? 0 : currentTime;
+        audio.currentTime = startAt;
         audio.play().catch(() => {});
       }
       setIsPlaying(true);
+      setControlsVisible(true);
+      scheduleHideControls();
+    }
+  };
+
+  const handleStageTap = () => {
+    if (!isPlaying) {
+      togglePlay();
+      return;
+    }
+    if (controlsVisible) {
+      clearHideTimer();
+      setControlsVisible(false);
+    } else {
+      setControlsVisible(true);
+      scheduleHideControls();
     }
   };
 
@@ -266,32 +410,45 @@ export const MotionPlayer: React.FC<MotionPlayerProps> = ({
     const next = !isMuted;
     setIsMuted(next);
     if (audioRef.current) audioRef.current.muted = next;
+    if (isPlaying) scheduleHideControls();
   };
 
-  const toggleFullscreen = () => {
+  const toggleFullscreen = async () => {
     const el = containerRef.current;
     if (!el) return;
     if (document.fullscreenElement) {
-      document.exitFullscreen().catch(() => {});
+      try {
+        await document.exitFullscreen();
+      } catch {
+        // Ignore
+      }
+      try {
+        (screen.orientation as { unlock?: () => void })?.unlock?.();
+      } catch {
+        // Ignore
+      }
     } else if (el.requestFullscreen) {
-      el.requestFullscreen().catch(() => {});
+      try {
+        await el.requestFullscreen();
+        await (
+          screen.orientation as { lock?: (mode: string) => Promise<void> }
+        )?.lock?.('landscape');
+      } catch {
+        // Gracefully fall back to letterboxed 16:9 inside fullscreen container
+      }
     }
+    if (isPlaying) scheduleHideControls();
   };
 
-  const resolvedBlurBox: BlurBoxConfig = motionData.blurBox
-    ? { ...DEFAULT_BLUR_BOX, ...motionData.blurBox }
-    : { ...DEFAULT_BLUR_BOX, enabled: Boolean(motionData.cornerBlur) };
-
-  const resolvedSubtitleStyle: SubtitleStyleConfig = motionData.subtitleStyle
-    ? { ...DEFAULT_SUBTITLE_STYLE, ...motionData.subtitleStyle }
-    : DEFAULT_SUBTITLE_STYLE;
-
   const progressPct = totalDuration > 0 ? Math.min(100, (currentTime / totalDuration) * 100) : 0;
+  const showChrome = !isPlaying || controlsVisible;
 
   return (
     <div
       ref={containerRef}
-      className="relative w-full h-full bg-black overflow-hidden select-none"
+      className={`relative bg-black overflow-hidden select-none flex items-center justify-center ${
+        isFullscreen ? 'w-screen h-screen' : 'w-full h-full'
+      }`}
     >
       {hasAudio && (
         <audio
@@ -301,6 +458,7 @@ export const MotionPlayer: React.FC<MotionPlayerProps> = ({
           muted={isMuted}
           onEnded={() => {
             setIsPlaying(false);
+            setControlsVisible(true);
             setCurrentTime(totalDuration);
             onProgress?.(totalDuration, totalDuration);
             onEnded?.();
@@ -308,152 +466,174 @@ export const MotionPlayer: React.FC<MotionPlayerProps> = ({
         />
       )}
 
-      {/* Slide Surface */}
-      {activeSegment ? (
-        <div
-          className="absolute inset-0 overflow-hidden cursor-pointer"
-          onClick={togglePlay}
-          aria-label={title}
-        >
-          <img
-            key={activeSegment.index}
-            src={normalizeSlideImageUrl(activeSegment)}
-            alt={`${title} - Panel ${activeSegment.index + 1}`}
-            referrerPolicy="no-referrer"
-            className="w-full h-full object-cover will-change-transform"
+      {/* Strictly 16:9 Letterboxed Stage (never crops/stretches in portrait fullscreen) */}
+      <div className="relative aspect-video max-w-full max-h-full w-full overflow-hidden bg-black">
+        {activeSegment ? (
+          <div
+            className="absolute inset-0 overflow-hidden cursor-pointer"
+            onClick={handleStageTap}
+            aria-label={title}
+          >
+            <img
+              key={activeSegment.index}
+              src={normalizeSlideImageUrl(activeSegment)}
+              alt={`${title} - Panel ${activeSegment.index + 1}`}
+              referrerPolicy="no-referrer"
+              className="w-full h-full object-cover will-change-transform"
+              style={{
+                transform: getMotionTransform(activeSegment.motion, slideProgress),
+              }}
+            />
+
+            {/* Per-Clip Multi-Blur Boxes (exact % position, size, and blurPx) */}
+            {activeBlurBoxes.map((box) => (
+              <div
+                key={box.id}
+                className="pointer-events-none absolute rounded-md"
+                style={{
+                  left: `${box.x}%`,
+                  top: `${box.y}%`,
+                  width: `${box.w}%`,
+                  height: `${box.h}%`,
+                  backdropFilter: `blur(${box.blurPx}px)`,
+                  WebkitBackdropFilter: `blur(${box.blurPx}px)`,
+                  backgroundColor: 'rgba(0,0,0,0.18)',
+                }}
+                aria-hidden="true"
+              />
+            ))}
+          </div>
+        ) : (
+          <div className="w-full h-full flex items-center justify-center bg-[#16161E] text-xs text-zinc-400">
+            No motion slides available
+          </div>
+        )}
+
+        {/* Default KathaPlay App Logo Watermark Overlay */}
+        <KathaPlayWatermarkLogo config={resolvedLogoOverlay} />
+
+        {/* Styled Subtitles (cleanly above bottom edge / seekbar) */}
+        {activeSubtitle && (
+          <div
+            className="pointer-events-none absolute inset-x-4 flex justify-center z-20 transition-all duration-200"
             style={{
-              transform: getMotionTransform(activeSegment.motion, slideProgress),
+              bottom: `${Math.max(
+                resolvedSubtitleStyle.bottomPercent,
+                showChrome ? 15 : 6
+              )}%`,
+            }}
+          >
+            <p className="max-w-[92%]" style={buildSubtitleCssStyle(resolvedSubtitleStyle)}>
+              {activeSubtitle.text}
+            </p>
+          </div>
+        )}
+
+        {/* Center Play/Pause Overlay (fades out after 2.5s while playing) */}
+        {activeSegment && showChrome && (
+          <div
+            className={`absolute inset-0 flex items-center justify-center z-10 pointer-events-none transition-opacity duration-300 ${
+              showChrome ? 'opacity-100' : 'opacity-0'
+            }`}
+          >
+            {!isPlaying && (
+              <button
+                type="button"
+                onClick={togglePlay}
+                aria-label="Play motion episode"
+                className="pointer-events-auto inline-flex h-16 w-16 items-center justify-center rounded-full bg-[#F59E0B] text-[#0B0B0F] shadow-2xl hover:bg-[#FBBF24] transition-transform active:scale-95"
+              >
+                <Play className="w-7 h-7 fill-current ml-1" />
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* YouTube-Style Auto-Hiding Bottom Control Bar */}
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className={`absolute inset-x-0 bottom-0 z-30 bg-gradient-to-t from-black/95 via-black/70 to-transparent px-3 sm:px-4 pt-8 pb-3 space-y-2 transition-opacity duration-300 ${
+            showChrome ? 'opacity-100' : 'opacity-0 pointer-events-none'
+          }`}
+        >
+          <input
+            type="range"
+            min={0}
+            max={totalDuration}
+            step={0.1}
+            value={Math.min(currentTime, totalDuration)}
+            onChange={(e) => seekTo(Number(e.target.value))}
+            aria-label="Seek motion episode"
+            className="w-full h-1.5 rounded-full appearance-none cursor-pointer bg-white/20 accent-[#F59E0B]"
+            style={{
+              background: `linear-gradient(to right, #F59E0B ${progressPct}%, rgba(255,255,255,0.2) ${progressPct}%)`,
             }}
           />
 
-          {/* Configurable Watermark Blur Box (exact % position, size, and blurPx) */}
-          {resolvedBlurBox.enabled && (
-            <div
-              className="pointer-events-none absolute rounded-md"
-              style={{
-                left: `${resolvedBlurBox.x}%`,
-                top: `${resolvedBlurBox.y}%`,
-                width: `${resolvedBlurBox.w}%`,
-                height: `${resolvedBlurBox.h}%`,
-                backdropFilter: `blur(${resolvedBlurBox.blurPx}px)`,
-                WebkitBackdropFilter: `blur(${resolvedBlurBox.blurPx}px)`,
-                backgroundColor: 'rgba(0,0,0,0.18)',
-              }}
-              aria-hidden="true"
-            />
-          )}
-        </div>
-      ) : (
-        <div className="w-full h-full flex items-center justify-center bg-[#16161E] text-xs text-zinc-400">
-          No motion slides available
-        </div>
-      )}
-
-      {/* Styled Subtitles (matching MotionEditor preview identically) */}
-      {activeSubtitle && (
-        <div
-          className="pointer-events-none absolute inset-x-4 flex justify-center z-20"
-          style={{ bottom: `${resolvedSubtitleStyle.bottomPercent}%` }}
-        >
-          <p className="max-w-[92%]" style={buildSubtitleCssStyle(resolvedSubtitleStyle)}>
-            {activeSubtitle.text}
-          </p>
-        </div>
-      )}
-
-      {/* Center Play Overlay when paused */}
-      {!isPlaying && activeSegment && (
-        <button
-          type="button"
-          onClick={togglePlay}
-          aria-label="Play motion episode"
-          className="absolute inset-0 flex items-center justify-center bg-black/25 z-10"
-        >
-          <span className="inline-flex h-16 w-16 items-center justify-center rounded-full bg-[#F59E0B] text-[#0B0B0F] shadow-2xl hover:bg-[#FBBF24] transition-transform active:scale-95">
-            <Play className="w-7 h-7 fill-current ml-1" />
-          </span>
-        </button>
-      )}
-
-      {/* Custom Dark OTT Controls */}
-      <div className="absolute inset-x-0 bottom-0 z-30 bg-gradient-to-t from-black/95 via-black/70 to-transparent px-3 sm:px-4 pt-8 pb-3 space-y-2">
-        <input
-          type="range"
-          min={0}
-          max={totalDuration}
-          step={0.1}
-          value={Math.min(currentTime, totalDuration)}
-          onChange={(e) => seekTo(Number(e.target.value))}
-          aria-label="Seek motion episode"
-          className="w-full h-1.5 rounded-full appearance-none cursor-pointer bg-white/20 accent-[#F59E0B]"
-          style={{
-            background: `linear-gradient(to right, #F59E0B ${progressPct}%, rgba(255,255,255,0.2) ${progressPct}%)`,
-          }}
-        />
-
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1 sm:gap-2">
-            <button
-              type="button"
-              onClick={togglePlay}
-              className="inline-flex items-center justify-center w-9 h-9 rounded-lg text-white hover:bg-white/10"
-              aria-label={isPlaying ? 'Pause' : 'Play'}
-            >
-              {isPlaying ? (
-                <Pause className="w-4 h-4 fill-current" />
-              ) : (
-                <Play className="w-4 h-4 fill-current" />
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => seekTo(currentTime - 10)}
-              className="inline-flex items-center justify-center gap-0.5 h-9 px-2 rounded-lg text-zinc-200 hover:bg-white/10 text-[11px] font-semibold tabular-nums"
-              aria-label="Rewind 10 seconds"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>10</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => seekTo(currentTime + 10)}
-              className="inline-flex items-center justify-center gap-0.5 h-9 px-2 rounded-lg text-zinc-200 hover:bg-white/10 text-[11px] font-semibold tabular-nums"
-              aria-label="Forward 10 seconds"
-            >
-              <RotateCw className="w-3.5 h-3.5" />
-              <span>10</span>
-            </button>
-
-            {hasAudio && (
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1 sm:gap-2">
               <button
                 type="button"
-                onClick={toggleMute}
+                onClick={togglePlay}
                 className="inline-flex items-center justify-center w-9 h-9 rounded-lg text-white hover:bg-white/10"
-                aria-label={isMuted ? 'Unmute' : 'Mute'}
+                aria-label={isPlaying ? 'Pause' : 'Play'}
               >
-                {isMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+                {isPlaying ? (
+                  <Pause className="w-4 h-4 fill-current" />
+                ) : (
+                  <Play className="w-4 h-4 fill-current" />
+                )}
               </button>
-            )}
 
-            <span className="text-xs text-zinc-200 tabular-nums whitespace-nowrap">
-              {formatTime(currentTime)} / {formatTime(totalDuration)}
-            </span>
+              <button
+                type="button"
+                onClick={() => seekTo(currentTime - 10)}
+                className="inline-flex items-center justify-center gap-0.5 h-9 px-2 rounded-lg text-zinc-200 hover:bg-white/10 text-[11px] font-semibold tabular-nums"
+                aria-label="Rewind 10 seconds"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>10</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => seekTo(currentTime + 10)}
+                className="inline-flex items-center justify-center gap-0.5 h-9 px-2 rounded-lg text-zinc-200 hover:bg-white/10 text-[11px] font-semibold tabular-nums"
+                aria-label="Forward 10 seconds"
+              >
+                <RotateCw className="w-3.5 h-3.5" />
+                <span>10</span>
+              </button>
+
+              {hasAudio && (
+                <button
+                  type="button"
+                  onClick={toggleMute}
+                  className="inline-flex items-center justify-center w-9 h-9 rounded-lg text-white hover:bg-white/10"
+                  aria-label={isMuted ? 'Unmute' : 'Mute'}
+                >
+                  {isMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+                </button>
+              )}
+
+              <span className="text-xs text-zinc-200 tabular-nums whitespace-nowrap">
+                {formatTime(currentTime)} / {formatTime(totalDuration)}
+              </span>
+            </div>
+
+            <button
+              type="button"
+              onClick={toggleFullscreen}
+              className="inline-flex items-center justify-center w-9 h-9 rounded-lg text-white hover:bg-white/10"
+              aria-label={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
+            >
+              {isFullscreen ? (
+                <Minimize2 className="w-4 h-4" />
+              ) : (
+                <Maximize2 className="w-4 h-4" />
+              )}
+            </button>
           </div>
-
-          <button
-            type="button"
-            onClick={toggleFullscreen}
-            className="inline-flex items-center justify-center w-9 h-9 rounded-lg text-white hover:bg-white/10"
-            aria-label={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
-          >
-            {isFullscreen ? (
-              <Minimize2 className="w-4 h-4" />
-            ) : (
-              <Maximize2 className="w-4 h-4" />
-            )}
-          </button>
         </div>
       </div>
     </div>
