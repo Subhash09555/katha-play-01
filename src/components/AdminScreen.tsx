@@ -8,6 +8,7 @@ import {
   Layers,
   Loader2,
   Lock,
+  PlayCircle,
   Plus,
   RotateCcw,
   Shield,
@@ -69,7 +70,55 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
 }) => {
   const isAdmin = userRole === 'admin';
   const [feedback, setFeedback] = useState<string | null>(null);
-  const [episodeMode, setEpisodeMode] = useState<'select' | 'motion' | 'legacy'>('select');
+  const [episodeMode, setEpisodeMode] = useState<'select' | 'motion' | 'legacy' | 'youtube'>('select');
+  const [ytSeriesId, setYtSeriesId] = useState(seriesList[0]?.id || '');
+  const [ytNumber, setYtNumber] = useState('');
+  const [ytTitle, setYtTitle] = useState('');
+  const [ytDesc, setYtDesc] = useState('');
+  const [ytUrl, setYtUrl] = useState('');
+  const [ytDuration, setYtDuration] = useState('04:20');
+  const [ytAccess, setYtAccess] = useState<AccessType>('free');
+  const [savingYt, setSavingYt] = useState(false);
+
+  const extractYtId = (input: string) => {
+    const clean = input.trim();
+    const m = clean.match(
+      /(?:youtube(?:-nocookie)?\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/
+    );
+    if (m) return m[1];
+    return /^[A-Za-z0-9_-]{11}$/.test(clean) ? clean : '';
+  };
+
+  const ytPreviewId = extractYtId(ytUrl);
+
+  const handleYouTubeSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const targetId = ytSeriesId || seriesList[0]?.id;
+    if (!targetId || !ytTitle.trim() || !ytPreviewId) return;
+    setSavingYt(true);
+    try {
+      const targetSeries = seriesList.find((s) => s.id === targetId);
+      const nextNum = Number(ytNumber) || (targetSeries ? targetSeries.episodes.length + 1 : 1);
+      await onAddEpisode({
+        seriesId: targetId,
+        episodeNumber: nextNum,
+        title: ytTitle.trim(),
+        synopsis: ytDesc.trim() || undefined,
+        duration: ytDuration.trim() || '04:20',
+        accessType: ytAccess,
+        videoSource: 'youtube',
+        sourceValue: ytUrl.trim(),
+      });
+      setYtNumber('');
+      setYtTitle('');
+      setYtDesc('');
+      setYtUrl('');
+      setEpisodeMode('select');
+      showFeedback(`Episode ${nextNum} published via YouTube Embed.`);
+    } finally {
+      setSavingYt(false);
+    }
+  };
   const [r2Configured, setR2Configured] = useState(false);
   const [drafts, setDrafts] = useState<DraftEpisode[]>([]);
   const [loadingDrafts, setLoadingDrafts] = useState(false);
@@ -310,13 +359,13 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
       sub: `${stats.freeEpisodes} free · ${stats.lockedEpisodes} locked`,
     },
     {
-      label: 'Mock VIP Users',
+      label: 'VIP Users',
       value: stats.mockVipUsers.toLocaleString('en-IN'),
       icon: Users,
-      sub: `${stats.adUnlocksToday} ad unlocks today`,
+      sub: `${stats.adUnlocksToday} unlocks today`,
     },
     {
-      label: 'Mock Revenue',
+      label: 'Total Revenue',
       value: `₹${stats.mockRevenue.toLocaleString('en-IN')}`,
       icon: IndianRupee,
       sub: 'VIP & Series Passes',
@@ -394,12 +443,12 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="space-y-1">
           <h1 className="font-display text-2xl sm:text-3xl font-bold text-white tracking-tight">
-            {isAdmin ? 'Admin Panel' : 'Editor Studio'}
+            {isAdmin ? 'Owner Panel' : 'Admin Panel'}
           </h1>
           <p className="text-sm text-zinc-400">
             {isAdmin
-              ? 'Full access to catalogue, revenue analytics, and team editor permissions.'
-              : 'Create and edit Hindi manhwa series and upload YouTube or Cloudflare R2 episodes.'}
+              ? 'Full owner access to catalogue, revenue, monetization, and team permissions.'
+              : 'Create and edit Hindi manhwa series and publish new episodes.'}
           </p>
         </div>
 
@@ -661,7 +710,177 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
                 </div>
               )
             )}
+            {/* Card 3: YouTube Embed Episode (Owner & Admin) */}
+            <button
+              type="button"
+              onClick={() => setEpisodeMode('youtube')}
+              className="w-full text-left rounded-2xl bg-[#0B0B0F] hover:bg-[#1F1F29] border border-red-500/35 p-4 sm:p-5 space-y-2 transition-colors group"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-2 text-sm font-bold text-white group-hover:text-red-300">
+                  <PlayCircle className="w-4 h-4 text-red-400" />
+                  <span>YouTube Embed Episode</span>
+                </span>
+                <span className="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[10px] font-bold">
+                  Fast Upload
+                </span>
+              </div>
+              <p className="text-xs text-zinc-400 leading-relaxed">
+                Paste any YouTube watch, Shorts, or share URL to publish an episode instantly with live thumbnail preview.
+              </p>
+            </button>
           </div>
+        ) : episodeMode === 'youtube' ? (
+          <form
+            onSubmit={handleYouTubeSubmit}
+            className="rounded-2xl bg-[#16161E] border border-white/[0.08] p-5 sm:p-6 space-y-4"
+          >
+            <div className="flex items-start justify-between gap-3 pb-3 border-b border-white/[0.06]">
+              <div>
+                <h2 className="font-display text-lg font-bold text-white">
+                  YouTube Embed Episode
+                </h2>
+                <p className="text-xs text-zinc-400 mt-0.5">
+                  Supports youtube.com/watch, youtu.be, embed, and Shorts links.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEpisodeMode('select')}
+                className="text-xs font-semibold text-zinc-400 hover:text-white shrink-0"
+              >
+                Change Mode
+              </button>
+            </div>
+
+            <div className="space-y-1.5">
+              <label htmlFor="yt-series" className="block text-xs font-medium text-zinc-300">
+                Select Series
+              </label>
+              <select
+                id="yt-series"
+                value={ytSeriesId || seriesList[0]?.id || ''}
+                onChange={(e) => setYtSeriesId(e.target.value)}
+                className="w-full min-h-[42px] px-3.5 rounded-xl bg-[#0B0B0F] border border-white/[0.1] text-sm text-white focus:outline-none focus:border-[#F59E0B]"
+              >
+                {seriesList.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.title} ({s.episodes.length} eps)
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="grid grid-cols-3 gap-3">
+              <div className="space-y-1.5">
+                <label htmlFor="yt-num" className="block text-xs font-medium text-zinc-300">
+                  Episode #
+                </label>
+                <input
+                  id="yt-num"
+                  type="number"
+                  min={1}
+                  value={ytNumber}
+                  onChange={(e) => setYtNumber(e.target.value)}
+                  placeholder="Auto"
+                  className="w-full min-h-[42px] px-3 rounded-xl bg-[#0B0B0F] border border-white/[0.1] text-sm text-white tabular-nums focus:outline-none focus:border-[#F59E0B]"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label htmlFor="yt-dur" className="block text-xs font-medium text-zinc-300">
+                  Duration
+                </label>
+                <input
+                  id="yt-dur"
+                  type="text"
+                  value={ytDuration}
+                  onChange={(e) => setYtDuration(e.target.value)}
+                  placeholder="04:20"
+                  className="w-full min-h-[42px] px-3 rounded-xl bg-[#0B0B0F] border border-white/[0.1] text-sm text-white tabular-nums focus:outline-none focus:border-[#F59E0B]"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label htmlFor="yt-access" className="block text-xs font-medium text-zinc-300">
+                  Access
+                </label>
+                <select
+                  id="yt-access"
+                  value={ytAccess}
+                  onChange={(e) => setYtAccess(e.target.value as AccessType)}
+                  className="w-full min-h-[42px] px-3 rounded-xl bg-[#0B0B0F] border border-white/[0.1] text-sm text-white focus:outline-none focus:border-[#F59E0B]"
+                >
+                  <option value="free">Free</option>
+                  <option value="locked">Locked</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label htmlFor="yt-title" className="block text-xs font-medium text-zinc-300">
+                Episode Title
+              </label>
+              <input
+                id="yt-title"
+                type="text"
+                required
+                value={ytTitle}
+                onChange={(e) => setYtTitle(e.target.value)}
+                placeholder="e.g., Chapter 1: Awakening"
+                className="w-full min-h-[42px] px-3.5 rounded-xl bg-[#0B0B0F] border border-white/[0.1] text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:border-[#F59E0B]"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label htmlFor="yt-desc" className="block text-xs font-medium text-zinc-300">
+                Short Description
+              </label>
+              <textarea
+                id="yt-desc"
+                rows={2}
+                value={ytDesc}
+                onChange={(e) => setYtDesc(e.target.value)}
+                placeholder="Optional synopsis for viewers..."
+                className="w-full p-3 rounded-xl bg-[#0B0B0F] border border-white/[0.1] text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:border-[#F59E0B]"
+              />
+            </div>
+
+            <div className="space-y-2">
+              <label htmlFor="yt-url" className="block text-xs font-medium text-zinc-300">
+                YouTube Video URL
+              </label>
+              <input
+                id="yt-url"
+                type="text"
+                required
+                value={ytUrl}
+                onChange={(e) => setYtUrl(e.target.value)}
+                placeholder="https://www.youtube.com/watch?v=..."
+                className="w-full min-h-[42px] px-3.5 rounded-xl bg-[#0B0B0F] border border-white/[0.1] text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:border-[#F59E0B]"
+              />
+              {ytPreviewId && (
+                <div className="flex items-center gap-3 p-2.5 rounded-xl bg-[#0B0B0F] border border-emerald-500/30">
+                  <img
+                    src={`https://img.youtube.com/vi/${ytPreviewId}/mqdefault.jpg`}
+                    alt="YouTube thumbnail preview"
+                    className="w-24 h-14 rounded-lg object-cover shrink-0"
+                  />
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-emerald-300">Valid YouTube link detected</p>
+                    <p className="text-[11px] text-zinc-400 font-mono truncate">ID: {ytPreviewId}</p>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <button
+              type="submit"
+              disabled={savingYt || !ytPreviewId}
+              className="w-full min-h-[44px] rounded-xl bg-[#F59E0B] hover:bg-[#FBBF24] disabled:opacity-50 text-[#0B0B0F] text-sm font-bold flex items-center justify-center gap-2 transition-colors"
+            >
+              <Plus className="w-4 h-4" />
+              <span>{savingYt ? 'Publishing...' : 'Publish YouTube Episode'}</span>
+            </button>
+          </form>
         ) : (
         <form
           onSubmit={handleEpisodeSubmit}

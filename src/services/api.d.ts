@@ -72,6 +72,17 @@ export function getAdminStats(): Promise<AdminStats>;
 export function createSeries(
   payload: CreateSeriesPayload
 ): Promise<{ series: Series; allSeries: Series[] }>;
+export function updateSeries(
+  seriesId: string,
+  payload: {
+    title?: string;
+    tagline?: string;
+    description?: string;
+    posterUrl?: string;
+    genres?: string[];
+    passPrice?: number;
+  }
+): Promise<{ series: Series; allSeries: Series[] }>;
 export function getAdminMediaStatus(): Promise<MediaStatusResponse>;
 export function getDraftEpisodes(): Promise<DraftEpisode[]>;
 export function updateEpisode(

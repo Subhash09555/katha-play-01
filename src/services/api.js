@@ -361,6 +361,25 @@ export async function createSeries(payload) {
   return { series: data.series, allSeries };
 }
 
+export async function updateSeries(seriesId, payload) {
+  const data = await apiRequest(`/admin/series/${encodeURIComponent(seriesId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify({
+      title: payload.title,
+      tagline: payload.tagline,
+      hindiTagline: payload.tagline,
+      description: payload.description,
+      posterUrl: payload.posterUrl,
+      thumbnailUrl: payload.posterUrl,
+      genres: payload.genres,
+      passPrice: Number(payload.passPrice) || 29,
+      seriesPassPrice: Number(payload.passPrice) || 29,
+    }),
+  });
+  const allSeries = await getAllSeries();
+  return { series: data.series, allSeries };
+}
+
 export async function getAdminMediaStatus() {
   try {
     return await apiRequest('/admin/media-status');

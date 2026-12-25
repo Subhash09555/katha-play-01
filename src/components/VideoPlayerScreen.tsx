@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   ChevronDown,
   ChevronUp,
+  Loader2,
   Lock,
   Maximize2,
   Pause,
@@ -15,7 +16,6 @@ import {
 import type { AdConfig, Episode, MotionData, Series, UserState } from '../types';
 import { getEpisodePlaybackUrl, isEpisodeUnlocked } from '../services/api.js';
 import { AdSlot } from './AdSlot';
-import { CustomYouTubePlayer } from './CustomYouTubePlayer';
 import { MotionPlayer } from './MotionPlayer';
 
 interface VideoPlayerScreenProps {
@@ -202,10 +202,9 @@ export const VideoPlayerScreen: React.FC<VideoPlayerScreenProps> = ({
         className="relative w-full aspect-video rounded-2xl overflow-hidden bg-black border border-white/[0.08] shadow-2xl"
       >
         {loadingPlayback ? (
-          <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center bg-[#16161E]">
-            <p className="text-sm font-medium text-zinc-300 animate-pulse">
-              Authorizing secure stream...
-            </p>
+          <div className="w-full h-full flex flex-col items-center justify-center gap-2.5 p-6 text-center bg-[#16161E]">
+            <Loader2 className="w-7 h-7 text-[#F59E0B] animate-spin" />
+            <p className="text-sm font-medium text-zinc-300">Loading...</p>
           </div>
         ) : playbackError ? (
           <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center bg-[#16161E]">
@@ -230,22 +229,21 @@ export const VideoPlayerScreen: React.FC<VideoPlayerScreenProps> = ({
             }}
           />
         ) : (resolvedSource?.type || episode.videoSource) === 'youtube' ? (
-          <CustomYouTubePlayer
+          <iframe
             key={episode.id}
-            videoId={resolvedSource?.videoId || episode.youtubeId}
-            poster={episode.thumbnail || series.bannerImage || series.thumbnail}
+            src={`https://www.youtube-nocookie.com/embed/${resolvedSource?.videoId || episode.youtubeId}?rel=0&modestbranding=1&playsinline=1`}
             title={`${series.title} - Episode ${episode.episodeNumber}: ${episode.title}`}
-            initialTime={savedProgress?.currentTime || 0}
-            fallbackDuration={episode.durationSeconds || 240}
-            onProgress={(t, d) => onSaveProgress(series.id, episode, t, d)}
+            className="w-full h-full border-0"
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+            allowFullScreen
           />
         ) : videoError ? (
           <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center bg-[#16161E]">
             <p className="font-display text-base font-semibold text-white">
-              Unable to load video stream
+              Unable to load video
             </p>
             <p className="text-xs text-zinc-400 mt-1 max-w-sm">
-              The 15-minute signed Cloudflare R2 stream may have expired. Re-open the episode to refresh it.
+              Please try again in a moment or switch to another episode below.
             </p>
           </div>
         ) : (
@@ -337,7 +335,7 @@ export const VideoPlayerScreen: React.FC<VideoPlayerScreenProps> = ({
 
                 <div className="flex items-center gap-2">
                   <span className="hidden sm:inline text-[11px] text-amber-300 font-semibold px-2 py-0.5 rounded bg-[#F59E0B]/15 border border-[#F59E0B]/30">
-                    HD Vault
+                    HD
                   </span>
                   <button
                     type="button"

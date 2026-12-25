@@ -1,9 +1,10 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   ArrowLeft,
   Bookmark,
   CheckCircle2,
   Lock,
+  Pencil,
   Play,
   Star,
   Unlock,
@@ -11,6 +12,7 @@ import {
 import type { AdConfig, Episode, Series, UserState } from '../types';
 import { isEpisodeUnlocked } from '../services/api.js';
 import { AdSlot } from './AdSlot';
+import { EditSeriesModal } from './EditSeriesModal';
 import { PosterImage } from './PosterImage';
 
 interface SeriesDetailScreenProps {
@@ -21,6 +23,7 @@ interface SeriesDetailScreenProps {
   onToggleSave: (seriesId: string) => void;
   onSelectEpisode: (episode: Episode) => void;
   onUnlockFullSeries: (series: Series) => void;
+  onSeriesUpdated?: (updatedList: Series[]) => void;
 }
 
 export const SeriesDetailScreen: React.FC<SeriesDetailScreenProps> = ({
@@ -30,7 +33,10 @@ export const SeriesDetailScreen: React.FC<SeriesDetailScreenProps> = ({
   onBack,
   onToggleSave,
   onSelectEpisode,
+  onSeriesUpdated,
 }) => {
+  const [editOpen, setEditOpen] = useState(false);
+  const isStaff = userState.role === 'admin' || userState.role === 'editor';
   const isSaved = userState.savedSeries.includes(series.id);
   const hasFullAccess =
     userState.isVip || userState.unlockedSeries.includes(series.id);
@@ -123,6 +129,17 @@ export const SeriesDetailScreen: React.FC<SeriesDetailScreenProps> = ({
               <Bookmark className={`w-4 h-4 ${isSaved ? 'fill-[#F59E0B] text-[#F59E0B]' : ''}`} />
               <span>{isSaved ? 'Saved' : 'Save'}</span>
             </button>
+
+            {isStaff && (
+              <button
+                type="button"
+                onClick={() => setEditOpen(true)}
+                className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 rounded-xl bg-[#16161E] hover:bg-[#1F1F29] border border-[#F59E0B]/40 text-[#FBBF24] text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
+              >
+                <Pencil className="w-4 h-4" />
+                <span>Edit Series</span>
+              </button>
+            )}
           </div>
         </div>
       </section>
@@ -176,7 +193,7 @@ export const SeriesDetailScreen: React.FC<SeriesDetailScreenProps> = ({
                     <div className="flex items-center gap-2 text-[11px] text-zinc-500 tabular-nums">
                       <span>{episode.duration}</span>
                       <span aria-hidden="true">·</span>
-                      <span>{episode.videoSource === 'youtube' ? 'Standard Stream' : 'HD Vault Stream'}</span>
+                      <span>HD</span>
                       {watched && watched.progressPercent > 0 && (
                         <>
                           <span aria-hidden="true">·</span>
@@ -224,6 +241,15 @@ export const SeriesDetailScreen: React.FC<SeriesDetailScreenProps> = ({
         isVip={userState.isVip}
         ownsSeriesPass={userState.unlockedSeries.includes(series.id)}
       />
+
+      {isStaff && (
+        <EditSeriesModal
+          isOpen={editOpen}
+          series={series}
+          onClose={() => setEditOpen(false)}
+          onSaved={(updatedList) => onSeriesUpdated?.(updatedList)}
+        />
+      )}
     </div>
   );
 };

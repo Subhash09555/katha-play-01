@@ -445,6 +445,10 @@ export default function App() {
             onToggleSave={handleToggleSave}
             onSelectEpisode={(ep) => handleSelectEpisode(activeSeries, ep)}
             onUnlockFullSeries={handleUnlockFullSeries}
+            onSeriesUpdated={(updatedList) => {
+              setSeriesList(updatedList);
+              showToast('Series updated successfully.');
+            }}
           />
         ) : view.kind === 'tab' && view.tab === 'library' ? (
           <LibraryScreen
@@ -487,8 +491,8 @@ export default function App() {
 
       <footer className="hidden md:block border-t border-white/[0.06] py-6">
         <div className="max-w-6xl mx-auto px-6 flex items-center justify-between text-xs text-zinc-500">
-          <span>KathaPlay — Creator-Owned Hindi Manhwa & Short-Drama Streaming</span>
-          <span>Prototype API Layer · Ready for Node, MongoDB, R2 & Razorpay</span>
+          <span>KathaPlay — Hindi Manhwa &amp; Short-Drama Streaming</span>
+          <span>Made for mobile &amp; desktop bingeing</span>
         </div>
       </footer>
 

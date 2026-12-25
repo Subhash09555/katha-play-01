@@ -147,7 +147,7 @@ export const Header: React.FC<HeaderProps> = ({
                       </p>
                       {isStaff && (
                         <span className="inline-block mt-1 px-1.5 py-0.5 rounded bg-[#F59E0B]/15 text-[#FBBF24] text-[10px] font-bold uppercase tracking-wide">
-                          {role}
+                          {role === 'admin' ? 'Owner' : 'Admin'}
                         </span>
                       )}
                     </div>
@@ -176,7 +176,7 @@ export const Header: React.FC<HeaderProps> = ({
                         className="w-full flex items-center gap-2.5 px-4 py-2.5 text-xs font-semibold text-[#FBBF24] hover:bg-[#1F1F29] transition-colors"
                       >
                         <LayoutDashboard className="w-3.5 h-3.5" />
-                        <span>{role === 'admin' ? 'Admin Panel' : 'Editor Studio'}</span>
+                        <span>{role === 'admin' ? 'Owner Panel' : 'Admin Panel'}</span>
                       </button>
                     )}
 
