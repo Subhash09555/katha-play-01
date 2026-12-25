@@ -15,6 +15,7 @@ const DEFAULT_AD_CONFIG: AdConfig = {
   provider: 'adsterra',
   homeNativeCode: '',
   playerBannerCode: '',
+  rewardedBannerCode: '',
   rewardedDirectLink: '',
   rewardedWaitSeconds: 10,
   unlockDurationHours: 24,
@@ -181,6 +182,26 @@ export const AdminAdsManager: React.FC<{ onSaved?: (config: AdConfig) => void }>
                 className="w-full p-3 rounded-xl bg-[#0B0B0F] border border-white/[0.1] text-xs font-mono text-zinc-200 placeholder:text-zinc-600 focus:outline-none focus:border-[#F59E0B]"
               />
             </div>
+          </div>
+
+          {/* In-App Rewarded Popup Ad Code (300x250) */}
+          <div className="space-y-1.5">
+            <label htmlFor="ad-rewarded-banner" className="block text-xs font-medium text-zinc-300">
+              In-App Rewarded Popup Ad Code (300x250)
+            </label>
+            <textarea
+              id="ad-rewarded-banner"
+              rows={4}
+              value={config.rewardedBannerCode}
+              onChange={(e) =>
+                setConfig((c) => ({ ...c, rewardedBannerCode: e.target.value }))
+              }
+              placeholder="<script ...></script> (Adsterra 300x250 Banner snippet)"
+              className="w-full p-3 rounded-xl bg-[#0B0B0F] border border-white/[0.1] text-xs font-mono text-zinc-200 placeholder:text-zinc-600 focus:outline-none focus:border-[#F59E0B]"
+            />
+            <p className="text-[11px] text-zinc-500">
+              Recommended: Paste Adsterra 300x250 Banner code so users stay inside KathaPlay during the 10s unlock timer.
+            </p>
           </div>
 
           {/* Rewarded Unlock Direct Link + Timers */}

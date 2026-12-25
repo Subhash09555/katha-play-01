@@ -17,6 +17,7 @@ export interface AdConfig {
   provider: AdProvider;
   homeNativeCode: string;
   playerBannerCode: string;
+  rewardedBannerCode: string;
   rewardedDirectLink: string;
   rewardedWaitSeconds: number;
   unlockDurationHours: number;
