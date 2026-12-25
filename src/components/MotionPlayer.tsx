@@ -446,8 +446,8 @@ export const MotionPlayer: React.FC<MotionPlayerProps> = ({
   return (
     <div
       ref={containerRef}
-      className={`relative bg-black overflow-hidden select-none flex items-center justify-center ${
-        isFullscreen ? 'w-screen h-screen' : 'w-full h-full'
+      className={`bg-black overflow-hidden select-none flex items-center justify-center ${
+        isFullscreen ? 'fixed inset-0 z-[100]' : 'relative w-full h-full'
       }`}
     >
       {hasAudio && (
@@ -466,8 +466,20 @@ export const MotionPlayer: React.FC<MotionPlayerProps> = ({
         />
       )}
 
-      {/* Strictly 16:9 Letterboxed Stage (never crops/stretches in portrait fullscreen) */}
-      <div className="relative aspect-video max-w-full max-h-full w-full overflow-hidden bg-black">
+      {/* Strictly 16:9 Stage (exact width & height fit — clean black pillarboxes on ultra-wide landscape) */}
+      <div
+        className={`relative overflow-hidden bg-black ${
+          isFullscreen ? '' : 'aspect-video max-w-full max-h-full w-full'
+        }`}
+        style={
+          isFullscreen
+            ? {
+                width: 'min(100vw, calc(100dvh * 16 / 9))',
+                height: 'min(100dvh, calc(100vw * 9 / 16))',
+              }
+            : undefined
+        }
+      >
         {activeSegment ? (
           <div
             className="absolute inset-0 overflow-hidden cursor-pointer"

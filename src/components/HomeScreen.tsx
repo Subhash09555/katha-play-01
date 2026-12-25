@@ -25,7 +25,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [heroIndex, setHeroIndex] = useState(0);
   const [carouselPaused, setCarouselPaused] = useState(false);
-  const touchStartXRef = useRef<number | null>(null);
+
+  const trackRef = useRef<HTMLDivElement | null>(null);
+  const cardRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const scrollRafRef = useRef<number | null>(null);
 
   // Featured carousel slides (up to 5 featured/latest series)
   const heroSlides = useMemo(() => {
@@ -38,18 +41,46 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     if (heroIndex >= heroSlides.length) setHeroIndex(0);
   }, [heroIndex, heroSlides.length]);
 
-  // Auto-slide every 5s (pauses while user interacts)
+  const scrollToSlide = (targetIdx: number) => {
+    const card = cardRefs.current[targetIdx];
+    const track = trackRef.current;
+    if (!card || !track) return;
+    setHeroIndex(targetIdx);
+    const targetLeft = card.offsetLeft - (track.clientWidth - card.clientWidth) / 2;
+    track.scrollTo({ left: Math.max(0, targetLeft), behavior: 'smooth' });
+  };
+
+  // Smooth 5-second auto-advance (pauses while user interacts)
   useEffect(() => {
     if (heroSlides.length <= 1 || carouselPaused) return;
     const timer = window.setInterval(() => {
-      setHeroIndex((idx) => (idx + 1) % heroSlides.length);
+      const next = (heroIndex + 1) % heroSlides.length;
+      scrollToSlide(next);
     }, 5000);
     return () => window.clearInterval(timer);
-  }, [heroSlides.length, carouselPaused]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [heroSlides.length, carouselPaused, heroIndex]);
 
-  const goHero = (delta: number) => {
-    if (heroSlides.length <= 1) return;
-    setHeroIndex((idx) => (idx + delta + heroSlides.length) % heroSlides.length);
+  // Keep active pagination dot synced with manual touch swipe
+  const handleTrackScroll = () => {
+    if (scrollRafRef.current) cancelAnimationFrame(scrollRafRef.current);
+    scrollRafRef.current = requestAnimationFrame(() => {
+      const track = trackRef.current;
+      if (!track) return;
+      const center = track.scrollLeft + track.clientWidth / 2;
+      let closestIdx = 0;
+      let minDist = Infinity;
+      cardRefs.current.forEach((card, idx) => {
+        if (!card) return;
+        const cardCenter = card.offsetLeft + card.clientWidth / 2;
+        const dist = Math.abs(cardCenter - center);
+        if (dist < minDist) {
+          minDist = dist;
+          closestIdx = idx;
+        }
+      });
+      setHeroIndex(closestIdx);
+    });
   };
 
   const genres = useMemo(() => {
@@ -70,7 +101,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     });
   }, [seriesList, selectedGenre, searchQuery]);
 
-  // Smart Continue Watching: if >= 95% watched and next episode exists, show "Up Next · Episode {n+1}"
+  // Smart Continue Watching: >= 95% watched + next episode exists -> "Up Next · Episode {n+1}"
   const continueWatchingItems = useMemo(() => {
     const entries = Object.values(userState.watchHistory || {});
     return entries
@@ -98,137 +129,150 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     }[];
   }, [seriesList, userState.watchHistory]);
 
-  const currentHero = heroSlides[heroIndex] || heroSlides[0];
-
   return (
     <div className="space-y-9 sm:space-y-11 pb-8">
-      {/* OTT Sliding Hero Featured Carousel (up to 5 series) */}
-      {currentHero && (
+      {/* JioHotstar-Style Peeking Card Hero Carousel */}
+      {heroSlides.length > 0 && (
         <section
-          className="relative w-full overflow-hidden rounded-2xl bg-[#16161E] border border-white/[0.06] select-none"
+          className="relative"
           onMouseEnter={() => setCarouselPaused(true)}
           onMouseLeave={() => setCarouselPaused(false)}
-          onTouchStart={(e) => {
-            setCarouselPaused(true);
-            touchStartXRef.current = e.touches[0].clientX;
-          }}
-          onTouchEnd={(e) => {
-            if (touchStartXRef.current !== null) {
-              const dx = e.changedTouches[0].clientX - touchStartXRef.current;
-              if (Math.abs(dx) > 45) goHero(dx < 0 ? 1 : -1);
-            }
-            touchStartXRef.current = null;
-            setCarouselPaused(false);
-          }}
+          onTouchStart={() => setCarouselPaused(true)}
+          onTouchEnd={() => setCarouselPaused(false)}
+          aria-label="Featured Series"
         >
-          <div className="relative min-h-[360px] sm:min-h-[420px] lg:min-h-[460px] flex items-end">
-            <PosterImage
-              key={currentHero.id}
-              src={currentHero.bannerImage || currentHero.thumbnail}
-              alt={currentHero.title}
-              title={currentHero.title}
-              className="absolute inset-0 w-full h-full object-cover object-center sm:object-right transition-opacity duration-500"
-            />
-            <div
-              className="absolute inset-0 bg-gradient-to-t from-[#0B0B0F] via-[#0B0B0F]/65 to-[#0B0B0F]/15"
-              aria-hidden="true"
-            />
-            <div
-              className="absolute inset-0 bg-gradient-to-r from-[#0B0B0F]/95 via-[#0B0B0F]/55 to-transparent"
-              aria-hidden="true"
-            />
+          {/* Desktop Left/Right Arrows */}
+          {heroSlides.length > 1 && (
+            <>
+              <button
+                type="button"
+                onClick={() => scrollToSlide((heroIndex - 1 + heroSlides.length) % heroSlides.length)}
+                aria-label="Previous featured series"
+                className="hidden lg:inline-flex items-center justify-center w-10 h-10 rounded-full bg-black/65 hover:bg-black/85 border border-white/15 text-white absolute left-2 top-1/2 -translate-y-6 z-20 transition-colors"
+              >
+                <ChevronLeft className="w-5 h-5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => scrollToSlide((heroIndex + 1) % heroSlides.length)}
+                aria-label="Next featured series"
+                className="hidden lg:inline-flex items-center justify-center w-10 h-10 rounded-full bg-black/65 hover:bg-black/85 border border-white/15 text-white absolute right-2 top-1/2 -translate-y-6 z-20 transition-colors"
+              >
+                <ChevronRight className="w-5 h-5" />
+              </button>
+            </>
+          )}
 
-            {/* Desktop Prev / Next Arrows */}
-            {heroSlides.length > 1 && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => goHero(-1)}
-                  aria-label="Previous featured series"
-                  className="hidden sm:inline-flex items-center justify-center w-10 h-10 rounded-full bg-black/50 hover:bg-black/75 border border-white/15 text-white absolute left-3 top-1/2 -translate-y-1/2 z-20 transition-colors"
-                >
-                  <ChevronLeft className="w-5 h-5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => goHero(1)}
-                  aria-label="Next featured series"
-                  className="hidden sm:inline-flex items-center justify-center w-10 h-10 rounded-full bg-black/50 hover:bg-black/75 border border-white/15 text-white absolute right-3 top-1/2 -translate-y-1/2 z-20 transition-colors"
-                >
-                  <ChevronRight className="w-5 h-5" />
-                </button>
-              </>
-            )}
-
-            <div className="relative z-10 w-full max-w-xl p-5 sm:p-8 lg:p-10 space-y-4">
-              <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-zinc-300">
-                <span className="text-[#F59E0B] font-semibold">Featured</span>
-                <span aria-hidden="true" className="text-zinc-500">·</span>
-                <span>{currentHero.genres.slice(0, 2).join(' / ')}</span>
-                <span aria-hidden="true" className="text-zinc-500">·</span>
-                <span className="inline-flex items-center gap-1 tabular-nums">
-                  <Star className="w-3.5 h-3.5 fill-[#F59E0B] text-[#F59E0B]" />
-                  {currentHero.rating}
-                </span>
-              </div>
-
-              <h1 className="font-display text-3xl sm:text-4xl lg:text-5xl font-bold tracking-tight text-white leading-[1.1] [text-wrap:balance]">
-                {currentHero.title}
-              </h1>
-
-              <p className="text-sm sm:text-[15px] text-zinc-300 leading-relaxed line-clamp-2 max-w-lg">
-                {currentHero.description}
-              </p>
-
-              <div className="text-xs text-zinc-400 tabular-nums">
-                <span>{currentHero.episodes.length} Episodes</span>
-                <span className="mx-2" aria-hidden="true">·</span>
-                <span>{currentHero.language || 'Hindi'}</span>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-3 pt-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const ep = currentHero.episodes[0];
-                    if (ep) onWatchEpisode(currentHero, ep);
-                    else onOpenSeries(currentHero.id);
-                  }}
-                  className="inline-flex items-center justify-center gap-2 min-h-[44px] px-5 rounded-xl bg-[#F59E0B] hover:bg-[#FBBF24] text-[#0B0B0F] text-sm font-bold transition-colors whitespace-nowrap shrink-0 active:scale-[0.98]"
-                >
-                  <Play className="w-4 h-4 fill-current" />
-                  <span>Watch Now</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onOpenSeries(currentHero.id)}
-                  className="inline-flex items-center justify-center gap-2 min-h-[44px] px-5 rounded-xl bg-white/10 hover:bg-white/15 backdrop-blur-sm text-white text-sm font-semibold border border-white/15 transition-colors whitespace-nowrap shrink-0 active:scale-[0.98]"
-                >
-                  <Info className="w-4 h-4" />
-                  <span>Series Details</span>
-                </button>
-              </div>
-            </div>
-
-            {/* Pagination Dots */}
-            {heroSlides.length > 1 && (
-              <div className="absolute bottom-4 right-5 z-20 flex items-center gap-1.5">
-                {heroSlides.map((s, idx) => (
-                  <button
-                    key={s.id}
-                    type="button"
-                    onClick={() => setHeroIndex(idx)}
-                    aria-label={`Go to slide ${idx + 1}: ${s.title}`}
-                    className={`h-1.5 rounded-full transition-all ${
-                      idx === heroIndex
-                        ? 'w-6 bg-[#F59E0B]'
-                        : 'w-1.5 bg-white/35 hover:bg-white/60'
-                    }`}
+          {/* Horizontal Peeking Scroll Track */}
+          <div
+            ref={trackRef}
+            onScroll={handleTrackScroll}
+            className="flex gap-3 overflow-x-auto snap-x snap-mandatory no-scrollbar -mx-4 px-4 sm:mx-0 sm:px-0"
+          >
+            {heroSlides.map((series, idx) => (
+              <div
+                key={series.id}
+                ref={(el) => {
+                  cardRefs.current[idx] = el;
+                }}
+                className="w-[88vw] max-w-[380px] sm:w-[82vw] sm:max-w-[580px] lg:w-[720px] lg:max-w-none shrink-0 snap-center"
+              >
+                <div className="relative aspect-[4/5] sm:aspect-[16/9] rounded-2xl overflow-hidden border border-white/10 bg-[#0F1422] shadow-2xl">
+                  <PosterImage
+                    src={series.bannerImage || series.thumbnail}
+                    alt={series.title}
+                    title={series.title}
+                    className="w-full h-full object-cover object-top"
                   />
-                ))}
+                  {/* Rich Bottom Dark Gradient */}
+                  <div
+                    className="absolute inset-0 bg-gradient-to-t from-[#090C15] via-[#090C15]/75 to-transparent"
+                    aria-hidden="true"
+                  />
+
+                  {/* Top-Left Subtle Glass Pill Badge */}
+                  <div className="absolute top-3.5 left-3.5 z-10 flex items-center gap-1.5">
+                    <span className="px-2.5 py-1 rounded-full bg-black/50 backdrop-blur-md border border-white/15 text-[10px] font-bold tracking-wide text-[#FBBF24]">
+                      Featured
+                    </span>
+                    {series.genres[0] && (
+                      <span className="px-2.5 py-1 rounded-full bg-black/45 backdrop-blur-md border border-white/10 text-[10px] font-semibold text-zinc-200">
+                        {series.genres[0]}
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Bottom Content Overlay (zero overlap with dots) */}
+                  <div className="absolute inset-x-0 bottom-0 z-10 p-4 sm:p-6 space-y-2.5">
+                    <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-white leading-tight line-clamp-2">
+                      {series.title}
+                    </h1>
+
+                    <p className="text-xs text-zinc-300 tabular-nums truncate flex items-center gap-1.5">
+                      <span>{series.language || 'Hindi'}</span>
+                      <span aria-hidden="true" className="text-zinc-500">·</span>
+                      <span>{series.episodes.length} Episodes</span>
+                      {series.genres[0] && (
+                        <>
+                          <span aria-hidden="true" className="text-zinc-500">·</span>
+                          <span>{series.genres[0]}</span>
+                        </>
+                      )}
+                      <span aria-hidden="true" className="text-zinc-500">·</span>
+                      <span className="inline-flex items-center gap-0.5 text-zinc-100">
+                        <Star className="w-3 h-3 fill-[#F59E0B] text-[#F59E0B]" />
+                        {series.rating}
+                      </span>
+                    </p>
+
+                    <div className="flex items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const ep = series.episodes[0];
+                          if (ep) onWatchEpisode(series, ep);
+                          else onOpenSeries(series.id);
+                        }}
+                        className="flex-1 inline-flex items-center justify-center gap-2 min-h-[42px] px-4 rounded-xl bg-[#F59E0B] hover:bg-[#FBBF24] text-[#090C15] text-sm font-bold transition-colors whitespace-nowrap active:scale-[0.98]"
+                      >
+                        <Play className="w-4 h-4 fill-current" />
+                        <span>Watch Now</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => onOpenSeries(series.id)}
+                        aria-label={`Series details for ${series.title}`}
+                        title="Series Details"
+                        className="inline-flex items-center justify-center w-[42px] h-[42px] rounded-xl bg-white/12 hover:bg-white/20 backdrop-blur-md border border-white/15 text-white shrink-0 transition-colors active:scale-[0.98]"
+                      >
+                        <Info className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
               </div>
-            )}
+            ))}
           </div>
+
+          {/* Slim Pagination Dots BELOW the Carousel Container */}
+          {heroSlides.length > 1 && (
+            <div className="mt-3 flex justify-center items-center gap-1.5">
+              {heroSlides.map((s, idx) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() => scrollToSlide(idx)}
+                  aria-label={`Go to slide ${idx + 1}: ${s.title}`}
+                  className={`h-1.5 rounded-full transition-all ${
+                    idx === heroIndex
+                      ? 'w-6 bg-[#F59E0B]'
+                      : 'w-1.5 bg-white/25 hover:bg-white/50'
+                  }`}
+                />
+              ))}
+            </div>
+          )}
         </section>
       )}
 
@@ -374,7 +418,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                       src={series.thumbnail}
                       alt={series.title}
                       title={series.title}
-                      className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                      className="w-full h-full object-cover object-top transition-transform duration-300 group-hover:scale-105"
                     />
                     <div className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-[#16161E] via-[#16161E]/40 to-transparent" />
                     {isSeriesUnlocked && (
