@@ -1,12 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { Crown, Lock, PlayCircle, Sparkles, X } from 'lucide-react';
-import type { Episode, Series, UserState } from '../types';
+import type { AdConfig, Episode, Series, UserState } from '../types';
 
 interface UnlockModalProps {
   isOpen: boolean;
   series: Series | null;
   episode: Episode | null;
   userState: UserState;
+  adConfig: AdConfig | null;
   onClose: () => void;
   onWatchAdComplete: (episode: Episode) => void;
   onChooseVip: () => void;
@@ -17,21 +18,26 @@ export const UnlockModal: React.FC<UnlockModalProps> = ({
   isOpen,
   series,
   episode,
-  userState,
+  adConfig,
   onClose,
   onWatchAdComplete,
   onChooseVip,
   onChooseSeriesPass,
 }) => {
+  const waitSeconds = Math.max(3, Number(adConfig?.rewardedWaitSeconds ?? 10));
+  const unlockHours = Math.max(1, Number(adConfig?.unlockDurationHours ?? 24));
+  const directLink = (adConfig?.rewardedDirectLink || '').trim();
+  const canWatchAd = Boolean(episode && adConfig?.adsEnabled && directLink);
+
   const [adActive, setAdActive] = useState(false);
-  const [countdown, setCountdown] = useState(5);
+  const [countdown, setCountdown] = useState(waitSeconds);
 
   useEffect(() => {
     if (!isOpen) {
       setAdActive(false);
-      setCountdown(5);
+      setCountdown(waitSeconds);
     }
-  }, [isOpen]);
+  }, [isOpen, waitSeconds]);
 
   useEffect(() => {
     if (!adActive || !episode) return;
@@ -46,7 +52,6 @@ export const UnlockModal: React.FC<UnlockModalProps> = ({
 
   if (!isOpen || !series) return null;
 
-  const canWatchAd = Boolean(episode) && userState.dailyAdUnlocksRemaining > 0;
   const price = series.seriesPassPrice || 29;
 
   return (
@@ -57,7 +62,6 @@ export const UnlockModal: React.FC<UnlockModalProps> = ({
       aria-labelledby="unlock-modal-title"
     >
       <div className="w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl bg-[#16161E] border border-white/[0.1] p-5 sm:p-6 space-y-5 shadow-2xl">
-        {/* Grab handle on mobile */}
         <div className="sm:hidden w-10 h-1 rounded-full bg-white/20 mx-auto -mt-1" />
 
         {adActive && episode ? (
@@ -69,22 +73,18 @@ export const UnlockModal: React.FC<UnlockModalProps> = ({
             </div>
             <div className="space-y-1.5">
               <h3 className="font-display text-xl font-bold text-white">
-                Playing sponsor ad...
+                Verifying ad... {countdown}s
               </h3>
               <p className="text-sm text-zinc-400">
-                Episode {episode.episodeNumber} will unlock automatically in{' '}
-                <span className="text-white font-semibold tabular-nums">{countdown}s</span>.
+                Episode {episode.episodeNumber} will unlock free for {unlockHours}h automatically.
               </p>
             </div>
             <div className="w-full h-1.5 rounded-full bg-white/10 overflow-hidden">
               <div
                 className="h-full bg-[#F59E0B] transition-all duration-1000 ease-linear"
-                style={{ width: `${((5 - countdown) / 5) * 100}%` }}
+                style={{ width: `${((waitSeconds - countdown) / waitSeconds) * 100}%` }}
               />
             </div>
-            <p className="text-[11px] text-zinc-500">
-              Simulated rewarded ad unit for prototype testing
-            </p>
           </div>
         ) : (
           <>
@@ -92,7 +92,9 @@ export const UnlockModal: React.FC<UnlockModalProps> = ({
               <div className="space-y-1">
                 <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#F59E0B]">
                   <Lock className="w-3.5 h-3.5" />
-                  <span>{episode ? `Episode ${episode.episodeNumber} Locked` : 'Unlock Full Series'}</span>
+                  <span>
+                    {episode ? `Episode ${episode.episodeNumber} Locked` : 'Unlock Full Series'}
+                  </span>
                 </div>
                 <h2
                   id="unlock-modal-title"
@@ -113,48 +115,37 @@ export const UnlockModal: React.FC<UnlockModalProps> = ({
             </div>
 
             <div className="space-y-3">
-              {/* Option 1: Watch Ad (Free) */}
-              {episode && (
+              {/* Primary Option: Watch Ad to Unlock (24h Free) */}
+              {canWatchAd && (
                 <button
                   type="button"
-                  disabled={!canWatchAd}
                   onClick={() => {
-                    if (!canWatchAd) return;
-                    setCountdown(5);
+                    window.open(directLink, '_blank', 'noopener,noreferrer');
+                    setCountdown(waitSeconds);
                     setAdActive(true);
                   }}
-                  className={`w-full text-left p-4 rounded-xl border transition-colors ${
-                    canWatchAd
-                      ? 'bg-[#0B0B0F] border-white/[0.12] hover:border-emerald-400/50 cursor-pointer'
-                      : 'bg-[#0B0B0F]/50 border-white/[0.06] opacity-60 cursor-not-allowed'
-                  }`}
+                  className="w-full text-left p-4 rounded-xl bg-emerald-500/15 border border-emerald-500/40 hover:border-emerald-400 transition-colors cursor-pointer"
                 >
                   <div className="flex items-center justify-between gap-3">
                     <div className="flex items-center gap-3">
-                      <PlayCircle
-                        className={`w-5 h-5 shrink-0 ${
-                          canWatchAd ? 'text-emerald-400' : 'text-zinc-500'
-                        }`}
-                      />
+                      <PlayCircle className="w-5 h-5 text-emerald-400 shrink-0" />
                       <div>
-                        <p className="text-sm font-semibold text-white">
-                          Watch Ad to Unlock (Free)
+                        <p className="text-sm font-bold text-white">
+                          Watch Ad to Unlock ({unlockHours}h Free)
                         </p>
-                        <p className="text-xs text-zinc-400 tabular-nums mt-0.5">
-                          {canWatchAd
-                            ? `${userState.dailyAdUnlocksRemaining} of ${userState.maxDailyAdUnlocks} free unlocks left today`
-                            : 'Daily limit reached (0 left) — Upgrade to VIP'}
+                        <p className="text-xs text-emerald-200/80 mt-0.5">
+                          Opens sponsor tab · Unlocks instantly in {waitSeconds}s
                         </p>
                       </div>
                     </div>
-                    <span className="text-xs font-bold text-emerald-400 whitespace-nowrap shrink-0">
-                      {canWatchAd ? '5s Ad' : 'Limit'}
+                    <span className="text-xs font-bold text-emerald-300 whitespace-nowrap shrink-0">
+                      FREE
                     </span>
                   </div>
                 </button>
               )}
 
-              {/* Option 2: Go VIP */}
+              {/* Secondary Option: Go VIP — Watch All Ad-Free */}
               <button
                 type="button"
                 onClick={onChooseVip}
@@ -164,9 +155,9 @@ export const UnlockModal: React.FC<UnlockModalProps> = ({
                   <div className="flex items-center gap-3">
                     <Crown className="w-5 h-5 fill-current shrink-0" />
                     <div>
-                      <p className="text-sm font-bold">Go VIP — ₹49/month</p>
+                      <p className="text-sm font-bold">Go VIP — Watch All Ad-Free</p>
                       <p className="text-xs text-[#0B0B0F]/80 font-medium mt-0.5">
-                        Unlock ALL series, unlimited episodes, 100% Ad-Free
+                        Unlock ALL series, zero ads, instant HD access
                       </p>
                     </div>
                   </div>
@@ -176,7 +167,7 @@ export const UnlockModal: React.FC<UnlockModalProps> = ({
                 </div>
               </button>
 
-              {/* Option 3: Series Pass */}
+              {/* Series Pass */}
               <button
                 type="button"
                 onClick={() => onChooseSeriesPass(series)}
@@ -190,7 +181,7 @@ export const UnlockModal: React.FC<UnlockModalProps> = ({
                         Series Pass — ₹{price} (One-time)
                       </p>
                       <p className="text-xs text-zinc-400 mt-0.5">
-                        Unlock all episodes of {series.title} forever
+                        Unlock all episodes of {series.title} forever, ad-free
                       </p>
                     </div>
                   </div>

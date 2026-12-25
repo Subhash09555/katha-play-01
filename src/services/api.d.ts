@@ -1,4 +1,5 @@
 import type {
+  AdConfig,
   AdminStats,
   AllowedEditorItem,
   CreateEpisodePayload,
@@ -109,3 +110,9 @@ export function getAllowedEditors(): Promise<{
 }>;
 export function addAllowedEditor(email: string): Promise<{ editor: AllowedEditorItem }>;
 export function removeAllowedEditor(email: string): Promise<{ ok: boolean; removedEmail: string }>;
+export function getDeviceId(): string;
+export function getAdConfig(): Promise<AdConfig | null>;
+export function updateAdConfig(payload: Partial<AdConfig>): Promise<AdConfig | null>;
+export function unlockEpisodeViaAd(
+  episodeId: string
+): Promise<{ unlocked: boolean; episodeId: string; expiresAt: string }>;

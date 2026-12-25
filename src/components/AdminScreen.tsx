@@ -29,9 +29,11 @@ import {
   uploadThumbnailToImageKit,
   uploadVideoToR2,
 } from '../services/api.js';
+import { AdminAdsManager } from './AdminAdsManager';
 import { MotionEditor } from './MotionEditor';
 import type {
   AccessType,
+  AdConfig,
   AdminStats,
   AllowedEditorItem,
   CreateEpisodePayload,
@@ -51,6 +53,7 @@ interface AdminScreenProps {
   onSeriesDeleted: (updatedSeries: Series[]) => Promise<void>;
   onResetDemoData: () => Promise<void>;
   onOpenSeries: (seriesId: string) => void;
+  onAdConfigUpdated?: (config: AdConfig) => void;
 }
 
 export const AdminScreen: React.FC<AdminScreenProps> = ({
@@ -62,6 +65,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
   onSeriesDeleted,
   onResetDemoData,
   onOpenSeries,
+  onAdConfigUpdated,
 }) => {
   const isAdmin = userRole === 'admin';
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -1049,6 +1053,9 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
           </table>
         </div>
       </section>
+
+      {/* Monetization & Ads Manager (Admin ONLY — hidden from Editors) */}
+      {isAdmin && <AdminAdsManager onSaved={onAdConfigUpdated} />}
 
       {/* Manage Team / Editors (Admin ONLY — hidden from Editors) */}
       {isAdmin && (

@@ -8,13 +8,15 @@ import {
   Star,
   Unlock,
 } from 'lucide-react';
-import type { Episode, Series, UserState } from '../types';
+import type { AdConfig, Episode, Series, UserState } from '../types';
 import { isEpisodeUnlocked } from '../services/api.js';
+import { AdSlot } from './AdSlot';
 import { PosterImage } from './PosterImage';
 
 interface SeriesDetailScreenProps {
   series: Series;
   userState: UserState;
+  adConfig: AdConfig | null;
   onBack: () => void;
   onToggleSave: (seriesId: string) => void;
   onSelectEpisode: (episode: Episode) => void;
@@ -24,10 +26,10 @@ interface SeriesDetailScreenProps {
 export const SeriesDetailScreen: React.FC<SeriesDetailScreenProps> = ({
   series,
   userState,
+  adConfig,
   onBack,
   onToggleSave,
   onSelectEpisode,
-  onUnlockFullSeries,
 }) => {
   const isSaved = userState.savedSeries.includes(series.id);
   const hasFullAccess =
@@ -191,6 +193,11 @@ export const SeriesDetailScreen: React.FC<SeriesDetailScreenProps> = ({
                       <span className="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-[10px] font-bold tracking-wide">
                         FREE
                       </span>
+                    ) : episode.unlockedViaAd ? (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[10px] font-bold tracking-wide whitespace-nowrap">
+                        <Unlock className="w-3 h-3" />
+                        <span>Unlocked via Ad</span>
+                      </span>
                     ) : unlocked ? (
                       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#F59E0B]/15 border border-[#F59E0B]/30 text-[#FBBF24] text-[10px] font-bold tracking-wide">
                         <Unlock className="w-3 h-3" />
@@ -209,6 +216,14 @@ export const SeriesDetailScreen: React.FC<SeriesDetailScreenProps> = ({
           </div>
         )}
       </section>
+
+      {/* Native Ad Slot below Episode List (hidden for VIP / Series Pass owners) */}
+      <AdSlot
+        type="homeNative"
+        adConfig={adConfig}
+        isVip={userState.isVip}
+        ownsSeriesPass={userState.unlockedSeries.includes(series.id)}
+      />
     </div>
   );
 };

@@ -3,6 +3,26 @@ export type VideoSource = 'youtube' | 'r2' | 'motion';
 export type MotionPreset = 'zoom-in' | 'zoom-out' | 'pan-left' | 'pan-right' | 'static';
 export type AppTab = 'home' | 'library' | 'vip' | 'admin';
 export type UserRole = 'user' | 'editor' | 'admin';
+export type AdProvider = 'adsterra' | 'monetag' | 'adsense' | 'custom';
+
+export interface CustomSponsorConfig {
+  enabled: boolean;
+  imageUrl: string;
+  targetUrl: string;
+  label: string;
+}
+
+export interface AdConfig {
+  adsEnabled: boolean;
+  provider: AdProvider;
+  homeNativeCode: string;
+  playerBannerCode: string;
+  rewardedDirectLink: string;
+  rewardedWaitSeconds: number;
+  unlockDurationHours: number;
+  customSponsor: CustomSponsorConfig;
+  updatedAt?: string;
+}
 
 export interface BlurBoxItem {
   id: string;
@@ -80,6 +100,8 @@ export interface Episode {
   motionData?: MotionData;
   thumbnail: string;
   synopsis: string;
+  unlockedViaAd?: boolean;
+  adUnlockExpiresAt?: string | null;
 }
 
 export interface Series {

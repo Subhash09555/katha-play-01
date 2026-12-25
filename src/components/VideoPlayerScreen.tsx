@@ -12,8 +12,9 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import type { Episode, MotionData, Series, UserState } from '../types';
+import type { AdConfig, Episode, MotionData, Series, UserState } from '../types';
 import { getEpisodePlaybackUrl, isEpisodeUnlocked } from '../services/api.js';
+import { AdSlot } from './AdSlot';
 import { CustomYouTubePlayer } from './CustomYouTubePlayer';
 import { MotionPlayer } from './MotionPlayer';
 
@@ -21,6 +22,7 @@ interface VideoPlayerScreenProps {
   series: Series;
   episode: Episode;
   userState: UserState;
+  adConfig: AdConfig | null;
   onBack: () => void;
   onSelectEpisode: (episode: Episode) => void;
   onSaveProgress: (seriesId: string, episode: Episode, currentTime: number, duration: number) => void;
@@ -37,6 +39,7 @@ export const VideoPlayerScreen: React.FC<VideoPlayerScreenProps> = ({
   series,
   episode,
   userState,
+  adConfig,
   onBack,
   onSelectEpisode,
   onSaveProgress,
@@ -382,6 +385,14 @@ export const VideoPlayerScreen: React.FC<VideoPlayerScreenProps> = ({
           </button>
         )}
       </section>
+
+      {/* Below-Player 320x50 Banner Ad (strictly BELOW title/description; hidden for VIP/Pass owners) */}
+      <AdSlot
+        type="playerBanner"
+        adConfig={adConfig}
+        isVip={userState.isVip}
+        ownsSeriesPass={userState.unlockedSeries.includes(series.id)}
+      />
 
       {/* Episode Switcher Drawer */}
       <section className="rounded-2xl bg-[#16161E] border border-white/[0.08] overflow-hidden">

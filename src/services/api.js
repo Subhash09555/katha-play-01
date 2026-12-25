@@ -8,6 +8,23 @@
 const RAW_API_URL = (import.meta.env.VITE_API_URL || 'http://localhost:5000/api').replace(/\/+$/, '');
 const API_BASE_URL = RAW_API_URL.endsWith('/api') ? RAW_API_URL : `${RAW_API_URL}/api`;
 const TOKEN_STORAGE_KEY = 'kathaplay_jwt_token';
+const DEVICE_ID_STORAGE_KEY = 'kathaplay_device_id';
+
+export function getDeviceId() {
+  try {
+    let id = window.localStorage.getItem(DEVICE_ID_STORAGE_KEY);
+    if (!id) {
+      id =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? `kp_${crypto.randomUUID()}`
+          : `kp_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+      window.localStorage.setItem(DEVICE_ID_STORAGE_KEY, id);
+    }
+    return id;
+  } catch {
+    return '';
+  }
+}
 
 function getTodayISTDateString() {
   return new Intl.DateTimeFormat('en-CA', {
@@ -62,8 +79,10 @@ export function logoutUser() {
 
 async function apiRequest(path, options = {}) {
   const token = getAuthToken();
+  const deviceId = getDeviceId();
   const headers = {
     'Content-Type': 'application/json',
+    ...(deviceId ? { 'x-device-id': deviceId } : {}),
     ...(options.headers || {}),
   };
 
@@ -175,6 +194,11 @@ export async function getSeriesById(seriesId) {
 export function isEpisodeUnlocked(userState, seriesId, episode) {
   if (!episode) return false;
   if (episode.accessType === 'free') return true;
+  if (episode.unlockedViaAd) {
+    if (!episode.adUnlockExpiresAt || new Date(episode.adUnlockExpiresAt).getTime() > Date.now()) {
+      return true;
+    }
+  }
   if (!userState) return false;
   if (userState.role === 'admin' || userState.role === 'editor') return true;
   if (userState.isVip) return true;
@@ -558,5 +582,34 @@ export async function addAllowedEditor(email) {
 export async function removeAllowedEditor(email) {
   return apiRequest(`/admin/editors/${encodeURIComponent(email)}`, {
     method: 'DELETE',
+  });
+}
+
+// -----------------------------------------------------------------------------
+// Monetization, Ads Config & Rewarded Chapter Unlock APIs
+// -----------------------------------------------------------------------------
+
+export async function getAdConfig() {
+  try {
+    const data = await apiRequest('/ads/config');
+    return data?.config || null;
+  } catch {
+    return null;
+  }
+}
+
+export async function updateAdConfig(payload) {
+  const data = await apiRequest('/admin/ads/config', {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  });
+  return data?.config || null;
+}
+
+export async function unlockEpisodeViaAd(episodeId) {
+  const deviceId = getDeviceId();
+  return apiRequest(`/episodes/${encodeURIComponent(episodeId)}/unlock-via-ad`, {
+    method: 'POST',
+    body: JSON.stringify({ deviceId }),
   });
 }

@@ -5,6 +5,7 @@ import {
   addEpisodeToSeries,
   createGuestUserState,
   createSeries,
+  getAdConfig,
   getAdminStats,
   getAllSeries,
   getUserState,
@@ -16,10 +17,11 @@ import {
   revokeVipForTesting,
   saveWatchProgress,
   toggleSavedSeries,
-  unlockEpisodeWithAd,
+  unlockEpisodeViaAd,
 } from './services/api.js';
 import { completeGoogleRedirectIfPending } from './services/firebase';
 import type {
+  AdConfig,
   AdminStats,
   AppTab,
   CreateEpisodePayload,
@@ -53,6 +55,7 @@ export default function App() {
   const [seriesList, setSeriesList] = useState<Series[]>([]);
   const [userState, setUserState] = useState<UserState | null>(null);
   const [adminStats, setAdminStats] = useState<AdminStats | null>(null);
+  const [adConfig, setAdConfig] = useState<AdConfig | null>(null);
   const [view, setView] = useState<ViewState>({ kind: 'tab', tab: 'home' });
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -82,14 +85,16 @@ export default function App() {
   const refreshData = useCallback(async () => {
     setLoadError(null);
     try {
-      const [seriesData, userData, statsData] = await Promise.all([
+      const [seriesData, userData, statsData, adCfg] = await Promise.all([
         getAllSeries(),
         getUserState(),
         getAdminStats(),
+        getAdConfig(),
       ]);
       setSeriesList(seriesData);
       setUserState(userData);
       setAdminStats(statsData);
+      if (adCfg) setAdConfig(adCfg);
     } catch (err) {
       setLoadError(
         err instanceof Error
@@ -230,22 +235,35 @@ export default function App() {
   const handleWatchAdComplete = async (episode: Episode) => {
     const targetSeries = unlockTarget?.series;
     try {
-      const res = await unlockEpisodeWithAd(episode.id);
-      setUserState(res.user);
-      const updatedStats = await getAdminStats();
-      setAdminStats(updatedStats);
-      setUnlockTarget(null);
-
-      if (res.ok && targetSeries) {
-        showToast(`Episode ${episode.episodeNumber} unlocked for free.`);
-        setView({ kind: 'player', seriesId: targetSeries.id, episodeId: episode.id });
-        scrollTop();
-      } else {
-        showToast('Daily ad-unlock limit reached. Upgrade to VIP to continue.');
+      const res = await unlockEpisodeViaAd(episode.id);
+      if (res.unlocked) {
+        // Optimistically update local episode list so it plays immediately
+        setSeriesList((prev) =>
+          prev.map((s) =>
+            s.id !== targetSeries?.id
+              ? s
+              : {
+                  ...s,
+                  episodes: s.episodes.map((ep) =>
+                    ep.id === episode.id
+                      ? { ...ep, unlockedViaAd: true, adUnlockExpiresAt: res.expiresAt }
+                      : ep
+                  ),
+                }
+          )
+        );
+        setUnlockTarget(null);
+        if (targetSeries) {
+          showToast(
+            `Episode ${episode.episodeNumber} unlocked free for ${adConfig?.unlockDurationHours ?? 24}h.`
+          );
+          setView({ kind: 'player', seriesId: targetSeries.id, episodeId: episode.id });
+          scrollTop();
+        }
       }
     } catch (err) {
       setUnlockTarget(null);
-      showToast(err instanceof Error ? err.message : 'Please log in to use free ad-unlocks.');
+      showToast(err instanceof Error ? err.message : 'Unable to unlock episode right now.');
     }
   };
 
@@ -413,6 +431,7 @@ export default function App() {
             series={activeSeries}
             episode={activeEpisode}
             userState={userState}
+            adConfig={adConfig}
             onBack={() => handleOpenSeries(activeSeries.id)}
             onSelectEpisode={(ep) => handleSelectEpisode(activeSeries, ep)}
             onSaveProgress={handleSaveProgress}
@@ -421,6 +440,7 @@ export default function App() {
           <SeriesDetailScreen
             series={activeSeries}
             userState={userState}
+            adConfig={adConfig}
             onBack={() => handleNavigateTab('home')}
             onToggleSave={handleToggleSave}
             onSelectEpisode={(ep) => handleSelectEpisode(activeSeries, ep)}
@@ -451,11 +471,13 @@ export default function App() {
             onSeriesDeleted={handleSeriesDeleted}
             onResetDemoData={handleResetDemoData}
             onOpenSeries={handleOpenSeries}
+            onAdConfigUpdated={(cfg) => setAdConfig(cfg)}
           />
         ) : (
           <HomeScreen
             seriesList={seriesList}
             userState={userState}
+            adConfig={adConfig}
             onOpenSeries={handleOpenSeries}
             onWatchEpisode={handleSelectEpisode}
             onOpenVip={() => handleNavigateTab('vip')}
@@ -491,6 +513,7 @@ export default function App() {
           series={unlockTarget?.series || null}
           episode={unlockTarget?.episode || null}
           userState={userState}
+          adConfig={adConfig}
           onClose={() => setUnlockTarget(null)}
           onWatchAdComplete={handleWatchAdComplete}
           onChooseVip={openVipCheckout}

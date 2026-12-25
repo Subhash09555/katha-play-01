@@ -1,11 +1,13 @@
 import React, { useMemo, useState } from 'react';
 import { Crown, Info, Play, Star } from 'lucide-react';
-import type { Episode, Series, UserState } from '../types';
+import type { AdConfig, Episode, Series, UserState } from '../types';
+import { AdSlot } from './AdSlot';
 import { PosterImage } from './PosterImage';
 
 interface HomeScreenProps {
   seriesList: Series[];
   userState: UserState;
+  adConfig: AdConfig | null;
   onOpenSeries: (seriesId: string) => void;
   onWatchEpisode: (series: Series, episode: Episode) => void;
   onOpenVip: () => void;
@@ -14,6 +16,7 @@ interface HomeScreenProps {
 export const HomeScreen: React.FC<HomeScreenProps> = ({
   seriesList,
   userState,
+  adConfig,
   onOpenSeries,
   onWatchEpisode,
   onOpenVip,
@@ -183,6 +186,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           </div>
         </section>
       )}
+
+      {/* Home Native Ad Slot (hidden automatically for VIP users) */}
+      <AdSlot type="homeNative" adConfig={adConfig} isVip={userState.isVip} />
 
       {/* Series Catalogue Grid */}
       <section className="space-y-5">
