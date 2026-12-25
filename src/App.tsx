@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { CheckCircle2 } from 'lucide-react';
 import {
   activateVipMembership,
@@ -51,12 +51,48 @@ type ViewState =
   | { kind: 'series'; seriesId: string }
   | { kind: 'player'; seriesId: string; episodeId: string };
 
+function viewToPath(v: ViewState): string {
+  if (v.kind === 'auth') return '/auth';
+  if (v.kind === 'series') return `/series/${encodeURIComponent(v.seriesId)}`;
+  if (v.kind === 'player') {
+    return `/watch/${encodeURIComponent(v.seriesId)}/${encodeURIComponent(v.episodeId)}`;
+  }
+  if (v.tab === 'home') return '/';
+  if (v.tab === 'library') return '/library';
+  if (v.tab === 'vip') return '/vip';
+  return '/panel';
+}
+
+function pathToView(pathname: string): ViewState {
+  const clean = (pathname || '/').replace(/\/+$/, '') || '/';
+  if (clean === '/library') return { kind: 'tab', tab: 'library' };
+  if (clean === '/vip') return { kind: 'tab', tab: 'vip' };
+  if (clean === '/panel' || clean === '/admin') return { kind: 'tab', tab: 'admin' };
+  if (clean === '/auth') return { kind: 'auth' };
+  const watchMatch = clean.match(/^\/watch\/([^/]+)\/([^/]+)$/);
+  if (watchMatch) {
+    return {
+      kind: 'player',
+      seriesId: decodeURIComponent(watchMatch[1]),
+      episodeId: decodeURIComponent(watchMatch[2]),
+    };
+  }
+  const seriesMatch = clean.match(/^\/series\/([^/]+)$/);
+  if (seriesMatch) {
+    return { kind: 'series', seriesId: decodeURIComponent(seriesMatch[1]) };
+  }
+  return { kind: 'tab', tab: 'home' };
+}
+
 export default function App() {
   const [seriesList, setSeriesList] = useState<Series[]>([]);
   const [userState, setUserState] = useState<UserState | null>(null);
   const [adminStats, setAdminStats] = useState<AdminStats | null>(null);
   const [adConfig, setAdConfig] = useState<AdConfig | null>(null);
-  const [view, setView] = useState<ViewState>({ kind: 'tab', tab: 'home' });
+  const [view, setView] = useState<ViewState>(() =>
+    typeof window !== 'undefined' ? pathToView(window.location.pathname) : { kind: 'tab', tab: 'home' }
+  );
+  const historyDepthRef = useRef(0);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -145,6 +181,72 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
   };
 
+  // Push/replace in-app views to browser History API (prevents Android back swipe closing the PWA)
+  const navigateTo = useCallback((nextView: ViewState, replace = false) => {
+    setView(nextView);
+    const nextPath = viewToPath(nextView);
+    if (replace) {
+      window.history.replaceState({ kpView: nextView }, '', nextPath);
+    } else {
+      window.history.pushState({ kpView: nextView }, '', nextPath);
+      historyDepthRef.current += 1;
+    }
+    scrollTop();
+  }, []);
+
+  const navigateBack = useCallback(
+    (fallback: ViewState) => {
+      if (historyDepthRef.current > 0) {
+        window.history.back();
+      } else {
+        navigateTo(fallback, true);
+      }
+    },
+    [navigateTo]
+  );
+
+  const modalsOpenRef = useRef({ unlock: false, checkout: false, install: false });
+  modalsOpenRef.current = {
+    unlock: Boolean(unlockTarget),
+    checkout: Boolean(checkoutTarget),
+    install: Boolean(installModalOpen),
+  };
+
+  // Sync initial history entry ONCE on mount and handle Android system back swipe / popstate
+  useEffect(() => {
+    const initialView = pathToView(window.location.pathname);
+    window.history.replaceState({ kpView: initialView }, '', viewToPath(initialView));
+
+    const handlePopState = (event: PopStateEvent) => {
+      historyDepthRef.current = Math.max(0, historyDepthRef.current - 1);
+
+      // Dismiss any open overlay modal before changing screen
+      if (modalsOpenRef.current.unlock) {
+        setUnlockTarget(null);
+        return;
+      }
+      if (modalsOpenRef.current.checkout) {
+        setCheckoutTarget(null);
+        return;
+      }
+      if (modalsOpenRef.current.install) {
+        setInstallModalOpen(false);
+        return;
+      }
+
+      const restored = event.state?.kpView as ViewState | undefined;
+      if (restored && typeof restored === 'object' && 'kind' in restored) {
+        setView(restored);
+      } else {
+        setView(pathToView(window.location.pathname));
+      }
+      scrollTop();
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
   const handleNavigateTab = (tab: AppTab) => {
     if (tab === 'admin') {
       const role = userState?.role || 'user';
@@ -153,18 +255,15 @@ export default function App() {
         return;
       }
     }
-    setView({ kind: 'tab', tab });
-    scrollTop();
+    navigateTo({ kind: 'tab', tab });
   };
 
   const handleOpenSeries = (seriesId: string) => {
-    setView({ kind: 'series', seriesId });
-    scrollTop();
+    navigateTo({ kind: 'series', seriesId });
   };
 
   const handleOpenAuth = () => {
-    setView({ kind: 'auth' });
-    scrollTop();
+    navigateTo({ kind: 'auth' });
   };
 
   const handleLogout = () => {
@@ -172,7 +271,7 @@ export default function App() {
     setUserState(createGuestUserState());
     setPendingWatchTarget(null);
     if (view.kind === 'tab' && view.tab === 'admin') {
-      setView({ kind: 'tab', tab: 'home' });
+      navigateTo({ kind: 'tab', tab: 'home' }, true);
     }
     showToast('Signed out.');
   };
@@ -191,19 +290,17 @@ export default function App() {
 
       if (targetSeries && targetEpisode) {
         if (isEpisodeUnlocked(authenticatedUser, targetSeries.id, targetEpisode)) {
-          setView({ kind: 'player', seriesId: targetSeries.id, episodeId: targetEpisode.id });
+          navigateTo({ kind: 'player', seriesId: targetSeries.id, episodeId: targetEpisode.id }, true);
         } else {
-          setView({ kind: 'series', seriesId: targetSeries.id });
+          navigateTo({ kind: 'series', seriesId: targetSeries.id }, true);
           setUnlockTarget({ series: targetSeries, episode: targetEpisode });
         }
-        scrollTop();
         return;
       }
     }
 
-    setView({ kind: 'tab', tab: 'home' });
+    navigateTo({ kind: 'tab', tab: 'home' }, true);
     showToast(`Welcome, ${authenticatedUser.name || 'Member'}!`);
-    scrollTop();
   };
 
   const handleSelectEpisode = (series: Series, episode: Episode) => {
@@ -215,14 +312,12 @@ export default function App() {
         episodeId: episode.id,
         label: `${series.title} — Ep ${episode.episodeNumber}`,
       });
-      setView({ kind: 'auth' });
-      scrollTop();
+      navigateTo({ kind: 'auth' });
       return;
     }
 
     if (isEpisodeUnlocked(userState, series.id, episode)) {
-      setView({ kind: 'player', seriesId: series.id, episodeId: episode.id });
-      scrollTop();
+      navigateTo({ kind: 'player', seriesId: series.id, episodeId: episode.id });
     } else {
       setUnlockTarget({ series, episode });
     }
@@ -257,8 +352,7 @@ export default function App() {
           showToast(
             `Episode ${episode.episodeNumber} unlocked free for ${adConfig?.unlockDurationHours ?? 24}h.`
           );
-          setView({ kind: 'player', seriesId: targetSeries.id, episodeId: episode.id });
-          scrollTop();
+          navigateTo({ kind: 'player', seriesId: targetSeries.id, episodeId: episode.id });
         }
       }
     } catch (err) {
@@ -423,7 +517,7 @@ export default function App() {
             onSuccess={handleAuthSuccess}
             onBack={() => {
               setPendingWatchTarget(null);
-              setView({ kind: 'tab', tab: 'home' });
+              navigateBack({ kind: 'tab', tab: 'home' });
             }}
           />
         ) : view.kind === 'player' && activeSeries && activeEpisode ? (
@@ -432,7 +526,7 @@ export default function App() {
             episode={activeEpisode}
             userState={userState}
             adConfig={adConfig}
-            onBack={() => handleOpenSeries(activeSeries.id)}
+            onBack={() => navigateBack({ kind: 'series', seriesId: activeSeries.id })}
             onSelectEpisode={(ep) => handleSelectEpisode(activeSeries, ep)}
             onSaveProgress={handleSaveProgress}
           />
@@ -441,7 +535,7 @@ export default function App() {
             series={activeSeries}
             userState={userState}
             adConfig={adConfig}
-            onBack={() => handleNavigateTab('home')}
+            onBack={() => navigateBack({ kind: 'tab', tab: 'home' })}
             onToggleSave={handleToggleSave}
             onSelectEpisode={(ep) => handleSelectEpisode(activeSeries, ep)}
             onUnlockFullSeries={handleUnlockFullSeries}
