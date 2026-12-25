@@ -144,6 +144,129 @@ export function getMotionTransform(preset: MotionPreset, progress: number): stri
   }
 }
 
+/**
+ * Eagerly preloads & decodes every slide image in memory so slide transitions never flicker.
+ */
+export function usePreloadSlides(slides: { imageUrl?: string; url?: string; src?: string }[]) {
+  useEffect(() => {
+    const seen = new Set<string>();
+    slides.forEach((s) => {
+      const url = normalizeSlideImageUrl(s);
+      if (!url || seen.has(url)) return;
+      seen.add(url);
+      const img = new Image();
+      img.referrerPolicy = 'no-referrer';
+      img.src = url;
+      if (typeof img.decode === 'function') {
+        img.decode().catch(() => {});
+      }
+    });
+  }, [slides]);
+}
+
+interface CrossfadeSlideStageProps {
+  slideIndex: number;
+  imageUrl: string;
+  alt: string;
+  transform: string;
+  instant?: boolean;
+  onClick?: () => void;
+  onError?: (url: string) => void;
+}
+
+/**
+ * Zero-flash dual-layer (outgoing + incoming) crossfade stage.
+ * Keeps the outgoing slide at opacity: 1 underneath while the incoming slide fades 0 -> 1 over 360ms.
+ */
+export const CrossfadeSlideStage: React.FC<CrossfadeSlideStageProps> = ({
+  slideIndex,
+  imageUrl,
+  alt,
+  transform,
+  instant = false,
+  onClick,
+  onError,
+}) => {
+  const [prevLayer, setPrevLayer] = useState<{
+    index: number;
+    url: string;
+    transform: string;
+  } | null>(null);
+  const [incomingOpacity, setIncomingOpacity] = useState(1);
+
+  const lastRenderedRef = useRef({ index: slideIndex, url: imageUrl, transform });
+  const fadeTimerRef = useRef<number | null>(null);
+  const rafRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const prev = lastRenderedRef.current;
+    const changed = prev.index !== slideIndex || prev.url !== imageUrl;
+
+    if (changed) {
+      if (fadeTimerRef.current) window.clearTimeout(fadeTimerRef.current);
+      if (rafRef.current) cancelAnimationFrame(rafRef.current);
+
+      if (instant || !prev.url) {
+        setPrevLayer(null);
+        setIncomingOpacity(1);
+      } else {
+        setPrevLayer({ index: prev.index, url: prev.url, transform: prev.transform });
+        setIncomingOpacity(0);
+        rafRef.current = requestAnimationFrame(() => {
+          rafRef.current = requestAnimationFrame(() => {
+            setIncomingOpacity(1);
+          });
+        });
+        fadeTimerRef.current = window.setTimeout(() => {
+          setPrevLayer(null);
+        }, 420);
+      }
+    }
+
+    lastRenderedRef.current = { index: slideIndex, url: imageUrl, transform };
+  }, [slideIndex, imageUrl, transform, instant]);
+
+  useEffect(() => {
+    return () => {
+      if (fadeTimerRef.current) window.clearTimeout(fadeTimerRef.current);
+      if (rafRef.current) cancelAnimationFrame(rafRef.current);
+    };
+  }, []);
+
+  return (
+    <div
+      className="relative w-full h-full overflow-hidden bg-black"
+      onClick={onClick}
+    >
+      {/* Outgoing (Bottom) Layer — stays opacity: 1 holding its last transform */}
+      {prevLayer && (
+        <img
+          src={prevLayer.url}
+          alt=""
+          aria-hidden="true"
+          referrerPolicy="no-referrer"
+          className="absolute inset-0 w-full h-full object-cover z-0 will-change-transform pointer-events-none"
+          style={{ transform: prevLayer.transform, opacity: 1 }}
+        />
+      )}
+
+      {/* Incoming (Top) Layer — smooth 360ms ease-in-out opacity crossfade */}
+      <img
+        src={imageUrl}
+        alt={alt}
+        referrerPolicy="no-referrer"
+        onError={() => onError?.(imageUrl)}
+        className="absolute inset-0 w-full h-full object-cover z-[1] will-change-transform"
+        style={{
+          transform,
+          opacity: incomingOpacity,
+          transition: instant ? 'none' : 'opacity 360ms ease-in-out',
+        }}
+      />
+    </div>
+  );
+};
+
 interface MotionPlayerProps {
   motionData: MotionData;
   title: string;
@@ -237,19 +360,8 @@ export const MotionPlayer: React.FC<MotionPlayerProps> = ({
     ? Math.max(0, Math.min(1, (currentTime - activeSegment.start) / activeSegment.duration))
     : 0;
 
-  // Preload next 2 slide images in background for zero flicker
-  useEffect(() => {
-    if (!activeSegment) return;
-    for (let offset = 1; offset <= 2; offset += 1) {
-      const next = segments[activeSegment.index + offset];
-      const nextUrl = normalizeSlideImageUrl(next);
-      if (nextUrl) {
-        const img = new Image();
-        img.referrerPolicy = 'no-referrer';
-        img.src = nextUrl;
-      }
-    }
-  }, [activeSegment, segments]);
+  // Eagerly preload & decode ALL slides as soon as motionData.slides loads
+  usePreloadSlides(slides);
 
   // Active subtitle cue
   const activeSubtitle = useMemo(() => {
@@ -486,15 +598,11 @@ export const MotionPlayer: React.FC<MotionPlayerProps> = ({
             onClick={handleStageTap}
             aria-label={title}
           >
-            <img
-              key={activeSegment.index}
-              src={normalizeSlideImageUrl(activeSegment)}
+            <CrossfadeSlideStage
+              slideIndex={activeSegment.index}
+              imageUrl={normalizeSlideImageUrl(activeSegment)}
               alt={`${title} - Panel ${activeSegment.index + 1}`}
-              referrerPolicy="no-referrer"
-              className="w-full h-full object-cover will-change-transform"
-              style={{
-                transform: getMotionTransform(activeSegment.motion, slideProgress),
-              }}
+              transform={getMotionTransform(activeSegment.motion, slideProgress)}
             />
 
             {/* Per-Clip Multi-Blur Boxes (exact % position, size, and blurPx) */}

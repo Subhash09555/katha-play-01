@@ -49,11 +49,13 @@ import type {
 import { normalizeSlideImageUrl } from '../utils/mediaUrl';
 import {
   buildSubtitleCssStyle,
+  CrossfadeSlideStage,
   DEFAULT_BLUR_BOX,
   DEFAULT_LOGO_OVERLAY,
   DEFAULT_SUBTITLE_STYLE,
   getMotionTransform,
   KathaPlayWatermarkLogo,
+  usePreloadSlides,
 } from './MotionPlayer';
 
 interface MotionEditorProps {
@@ -412,6 +414,11 @@ export const MotionEditor: React.FC<MotionEditorProps> = ({
 
   const [currentTime, setCurrentTime] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
+  const [isScrubbing, setIsScrubbing] = useState(false);
+  const scrubIdleTimerRef = useRef<number | null>(null);
+
+  // Eagerly preload & decode ALL slides as soon as editor slides load
+  usePreloadSlides(slides);
 
   const [uploadingClips, setUploadingClips] = useState(false);
   const [uploadingAudio, setUploadingAudio] = useState(false);
@@ -547,6 +554,10 @@ export const MotionEditor: React.FC<MotionEditorProps> = ({
     if (isProgrammaticScrollRef.current) return;
     const el = timelineScrollRef.current;
     if (!el) return;
+    setIsScrubbing(true);
+    if (scrubIdleTimerRef.current) window.clearTimeout(scrubIdleTimerRef.current);
+    scrubIdleTimerRef.current = window.setTimeout(() => setIsScrubbing(false), 180);
+
     if (isPlaying) {
       audioRef.current?.pause();
       setIsPlaying(false);
@@ -1963,19 +1974,17 @@ export const MotionEditor: React.FC<MotionEditorProps> = ({
                     </button>
                   </div>
                 ) : (
-                  <img
-                    key={`${activePreviewUrl}-${imgRetryNonce}`}
-                    src={activePreviewUrl}
+                  <CrossfadeSlideStage
+                    key={`stage-${imgRetryNonce}`}
+                    slideIndex={activePreviewSegment.index}
+                    imageUrl={activePreviewUrl}
                     alt={`Clip ${activePreviewSegment.index + 1}`}
-                    referrerPolicy="no-referrer"
+                    transform={getMotionTransform(activePreviewSegment.motion, slideProgress)}
+                    instant={isScrubbing}
                     onClick={togglePlay}
-                    onError={() => {
-                      console.error('[MotionEditor img error]', activePreviewUrl);
-                      setImgErrorUrl(activePreviewUrl);
-                    }}
-                    className="w-full h-full object-cover cursor-pointer will-change-transform"
-                    style={{
-                      transform: getMotionTransform(activePreviewSegment.motion, slideProgress),
+                    onError={(badUrl) => {
+                      console.error('[MotionEditor img error]', badUrl);
+                      setImgErrorUrl(badUrl);
                     }}
                   />
                 )
