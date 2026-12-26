@@ -6,6 +6,7 @@ import type {
   CreateSeriesPayload,
   DraftEpisode,
   Episode,
+  EpisodeComment,
   ImageKitAuthResponse,
   MediaStatusResponse,
   PlaybackResponse,
@@ -132,3 +133,16 @@ export function recordEpisodeView(
   episodeId: string
 ): Promise<{ counted: boolean; episodeId: string; views: number } | null>;
 export function getViewsAnalytics(): Promise<ViewsAnalyticsResponse>;
+
+export function getEpisodeComments(
+  episodeId: string
+): Promise<{ total: number; comments: EpisodeComment[] }>;
+export function postEpisodeComment(
+  episodeId: string,
+  text: string
+): Promise<{ comment: EpisodeComment }>;
+export function toggleCommentLike(commentId: string): Promise<{ comment: EpisodeComment }>;
+export function deleteComment(
+  commentId: string
+): Promise<{ success: boolean; deletedId: string }>;
+export function toggleCommentPin(commentId: string): Promise<{ comment: EpisodeComment }>;

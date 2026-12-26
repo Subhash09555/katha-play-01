@@ -81,6 +81,10 @@ function pathToView(pathname: string): ViewState {
   if (seriesMatch) {
     return { kind: 'series', seriesId: decodeURIComponent(seriesMatch[1]) };
   }
+  const shortMatch = clean.match(/^\/s\/([^/]+)$/);
+  if (shortMatch) {
+    return { kind: 'series', seriesId: decodeURIComponent(shortMatch[1]) };
+  }
   return { kind: 'tab', tab: 'home' };
 }
 
@@ -467,7 +471,11 @@ export default function App() {
   const activeTab: AppTab = view.kind === 'tab' ? view.tab : 'home';
   const activeSeries =
     view.kind === 'series' || view.kind === 'player'
-      ? seriesList.find((s) => s.id === view.seriesId) || null
+      ? seriesList.find(
+          (s) =>
+            s.id === view.seriesId ||
+            (Boolean(s.slug) && s.slug?.toLowerCase() === view.seriesId.toLowerCase())
+        ) || null
       : null;
   const activeEpisode =
     view.kind === 'player' && activeSeries
@@ -529,6 +537,7 @@ export default function App() {
             onBack={() => navigateBack({ kind: 'series', seriesId: activeSeries.id })}
             onSelectEpisode={(ep) => handleSelectEpisode(activeSeries, ep)}
             onSaveProgress={handleSaveProgress}
+            onOpenAuth={handleOpenAuth}
           />
         ) : view.kind === 'series' && activeSeries ? (
           <SeriesDetailScreen

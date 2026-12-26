@@ -108,6 +108,7 @@ export interface Episode {
 
 export interface Series {
   id: string;
+  slug?: string;
   title: string;
   hindiTagline: string;
   description: string;
@@ -280,5 +281,19 @@ export interface AllowedEditorItem {
   id: string;
   email: string;
   addedByEmail: string;
+  createdAt: string;
+}
+
+export interface EpisodeComment {
+  id: string;
+  episodeId: string;
+  seriesId: string;
+  userId: string;
+  userName: string;
+  userRole: UserRole;
+  text: string;
+  likesCount: number;
+  likedByMe: boolean;
+  isPinned: boolean;
   createdAt: string;
 }

@@ -45,15 +45,19 @@ export const SeriesDetailScreen: React.FC<SeriesDetailScreenProps> = ({
   const isStaff = userState.role === 'admin' || userState.role === 'editor';
 
   const handleShareSeries = async () => {
-    const shareUrl = `${window.location.origin}/series/${encodeURIComponent(series.id)}`;
-    const shareData = {
-      title: series.title,
-      text: `Watch ${series.title} on KathaPlay!`,
-      url: shareUrl,
-    };
+    const baseUrl = String(import.meta.env.VITE_SHARE_BASE_URL || window.location.origin).replace(
+      /\/+$/,
+      ''
+    );
+    const shareUrl = `${baseUrl}/s/${encodeURIComponent(series.slug || series.id)}`;
+    const shareText = `Watch ${series.title} on KathaPlay!\n${shareUrl}`;
     try {
       if (navigator.share) {
-        await navigator.share(shareData);
+        await navigator.share({
+          title: series.title,
+          text: shareText,
+          url: shareUrl,
+        });
         return;
       }
     } catch {
@@ -61,7 +65,7 @@ export const SeriesDetailScreen: React.FC<SeriesDetailScreenProps> = ({
       return;
     }
     try {
-      await navigator.clipboard.writeText(shareUrl);
+      await navigator.clipboard.writeText(shareText);
       setShareToast(true);
       window.setTimeout(() => setShareToast(false), 2500);
     } catch {

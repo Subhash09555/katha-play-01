@@ -17,7 +17,9 @@ import type { AdConfig, Episode, MotionData, Series, UserState } from '../types'
 import { getEpisodePlaybackUrl, isEpisodeUnlocked, recordEpisodeView } from '../services/api.js';
 import { formatSmartDuration } from '../utils/formatters';
 import { AdSlot } from './AdSlot';
+import { EpisodeComments } from './EpisodeComments';
 import { MotionPlayer } from './MotionPlayer';
+import { YouTubeOttPlayer } from './YouTubeOttPlayer';
 
 interface VideoPlayerScreenProps {
   series: Series;
@@ -27,6 +29,7 @@ interface VideoPlayerScreenProps {
   onBack: () => void;
   onSelectEpisode: (episode: Episode) => void;
   onSaveProgress: (seriesId: string, episode: Episode, currentTime: number, duration: number) => void;
+  onOpenAuth?: () => void;
 }
 
 function formatTime(sec: number): string {
@@ -44,6 +47,7 @@ export const VideoPlayerScreen: React.FC<VideoPlayerScreenProps> = ({
   onBack,
   onSelectEpisode,
   onSaveProgress,
+  onOpenAuth,
 }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -235,13 +239,18 @@ export const VideoPlayerScreen: React.FC<VideoPlayerScreenProps> = ({
             }}
           />
         ) : (resolvedSource?.type || episode.videoSource) === 'youtube' ? (
-          <iframe
+          <YouTubeOttPlayer
             key={episode.id}
-            src={`https://www.youtube-nocookie.com/embed/${resolvedSource?.videoId || episode.youtubeId}?rel=0&modestbranding=1&playsinline=1`}
+            videoId={resolvedSource?.videoId || episode.youtubeId}
             title={`${series.title} - Episode ${episode.episodeNumber}: ${episode.title}`}
-            className="w-full h-full border-0"
-            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-            allowFullScreen
+            poster={episode.thumbnail || series.bannerImage || series.thumbnail}
+            initialTime={savedProgress?.currentTime || 0}
+            fallbackDuration={episode.durationSeconds || 0}
+            onProgress={(t, d) => onSaveProgress(series.id, episode, t, d)}
+            onEnded={() => {
+              const totalDur = episode.durationSeconds || duration || 240;
+              onSaveProgress(series.id, episode, totalDur, totalDur);
+            }}
           />
         ) : videoError ? (
           <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center bg-[#16161E]">
@@ -465,6 +474,13 @@ export const VideoPlayerScreen: React.FC<VideoPlayerScreenProps> = ({
           </div>
         )}
       </section>
+
+      {/* Episode Comments Section */}
+      <EpisodeComments
+        episodeId={episode.id}
+        userState={userState}
+        onOpenAuth={onOpenAuth}
+      />
     </div>
   );
 };

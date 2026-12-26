@@ -648,3 +648,36 @@ export async function recordEpisodeView(episodeId) {
 export async function getViewsAnalytics() {
   return apiRequest('/admin/analytics/views');
 }
+
+// -----------------------------------------------------------------------------
+// Episode Comments APIs
+// -----------------------------------------------------------------------------
+
+export async function getEpisodeComments(episodeId) {
+  return apiRequest(`/episodes/${encodeURIComponent(episodeId)}/comments`);
+}
+
+export async function postEpisodeComment(episodeId, text) {
+  return apiRequest(`/episodes/${encodeURIComponent(episodeId)}/comments`, {
+    method: 'POST',
+    body: JSON.stringify({ text }),
+  });
+}
+
+export async function toggleCommentLike(commentId) {
+  return apiRequest(`/comments/${encodeURIComponent(commentId)}/like`, {
+    method: 'POST',
+  });
+}
+
+export async function deleteComment(commentId) {
+  return apiRequest(`/comments/${encodeURIComponent(commentId)}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function toggleCommentPin(commentId) {
+  return apiRequest(`/comments/${encodeURIComponent(commentId)}/pin`, {
+    method: 'PATCH',
+  });
+}
