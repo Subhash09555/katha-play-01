@@ -3,15 +3,19 @@ import {
   ArrowLeft,
   Bookmark,
   CheckCircle2,
+  Eye,
   Lock,
   Pencil,
   Play,
+  Share2,
   Star,
   Unlock,
 } from 'lucide-react';
 import type { AdConfig, Episode, Series, UserState } from '../types';
 import { isEpisodeUnlocked } from '../services/api.js';
+import { formatCompactViews, formatEpisodeCount, formatSmartDuration } from '../utils/formatters';
 import { AdSlot } from './AdSlot';
+import { EditEpisodeModal } from './EditEpisodeModal';
 import { EditSeriesModal } from './EditSeriesModal';
 import { PosterImage } from './PosterImage';
 
@@ -36,7 +40,34 @@ export const SeriesDetailScreen: React.FC<SeriesDetailScreenProps> = ({
   onSeriesUpdated,
 }) => {
   const [editOpen, setEditOpen] = useState(false);
+  const [editingEpisode, setEditingEpisode] = useState<Episode | null>(null);
+  const [shareToast, setShareToast] = useState(false);
   const isStaff = userState.role === 'admin' || userState.role === 'editor';
+
+  const handleShareSeries = async () => {
+    const shareUrl = `${window.location.origin}/series/${encodeURIComponent(series.id)}`;
+    const shareData = {
+      title: series.title,
+      text: `Watch ${series.title} on KathaPlay!`,
+      url: shareUrl,
+    };
+    try {
+      if (navigator.share) {
+        await navigator.share(shareData);
+        return;
+      }
+    } catch {
+      // User cancelled share sheet or unsupported — ignore
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      setShareToast(true);
+      window.setTimeout(() => setShareToast(false), 2500);
+    } catch {
+      // Ignore clipboard failures
+    }
+  };
   const isSaved = userState.savedSeries.includes(series.id);
   const hasFullAccess =
     userState.isVip || userState.unlockedSeries.includes(series.id);
@@ -74,7 +105,16 @@ export const SeriesDetailScreen: React.FC<SeriesDetailScreenProps> = ({
               {series.rating}
             </span>
             <span aria-hidden="true">·</span>
-            <span className="tabular-nums">{series.episodes.length} Episodes</span>
+            <span className="tabular-nums">{formatEpisodeCount(series.episodes.length)}</span>
+            {Number(series.totalViews || 0) >= 1000 && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="inline-flex items-center gap-1 text-zinc-200 tabular-nums">
+                  <Eye className="w-3.5 h-3.5 text-[#F59E0B]" />
+                  {formatCompactViews(series.totalViews)} views
+                </span>
+              </>
+            )}
           </div>
 
           <div>
@@ -128,6 +168,15 @@ export const SeriesDetailScreen: React.FC<SeriesDetailScreenProps> = ({
             >
               <Bookmark className={`w-4 h-4 ${isSaved ? 'fill-[#F59E0B] text-[#F59E0B]' : ''}`} />
               <span>{isSaved ? 'Saved' : 'Save'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleShareSeries}
+              className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 rounded-xl bg-[#16161E] border border-white/[0.08] text-zinc-300 hover:text-white text-sm font-medium transition-colors whitespace-nowrap shrink-0"
+            >
+              <Share2 className="w-4 h-4" />
+              <span>{shareToast ? 'Link copied!' : 'Share'}</span>
             </button>
 
             {isStaff && (
@@ -191,7 +240,7 @@ export const SeriesDetailScreen: React.FC<SeriesDetailScreenProps> = ({
                       {episode.synopsis}
                     </p>
                     <div className="flex items-center gap-2 text-[11px] text-zinc-500 tabular-nums">
-                      <span>{episode.duration}</span>
+                      <span>{formatSmartDuration(episode.durationSeconds, episode.duration)}</span>
                       <span aria-hidden="true">·</span>
                       <span>HD</span>
                       {watched && watched.progressPercent > 0 && (
@@ -205,7 +254,7 @@ export const SeriesDetailScreen: React.FC<SeriesDetailScreenProps> = ({
                     </div>
                   </div>
 
-                  <div className="shrink-0 flex items-center">
+                  <div className="shrink-0 flex items-center gap-2">
                     {isFree ? (
                       <span className="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-[10px] font-bold tracking-wide">
                         FREE
@@ -226,6 +275,29 @@ export const SeriesDetailScreen: React.FC<SeriesDetailScreenProps> = ({
                         <span>LOCKED</span>
                       </span>
                     )}
+
+                    {isStaff && (
+                      <span
+                        role="button"
+                        tabIndex={0}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setEditingEpisode(episode);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            setEditingEpisode(episode);
+                          }
+                        }}
+                        aria-label={`Edit Episode ${episode.episodeNumber}`}
+                        title="Edit Episode"
+                        className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-white/[0.06] hover:bg-[#F59E0B]/20 text-zinc-300 hover:text-[#FBBF24] transition-colors"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </span>
+                    )}
                   </div>
                 </button>
               );
@@ -243,12 +315,20 @@ export const SeriesDetailScreen: React.FC<SeriesDetailScreenProps> = ({
       />
 
       {isStaff && (
-        <EditSeriesModal
-          isOpen={editOpen}
-          series={series}
-          onClose={() => setEditOpen(false)}
-          onSaved={(updatedList) => onSeriesUpdated?.(updatedList)}
-        />
+        <>
+          <EditSeriesModal
+            isOpen={editOpen}
+            series={series}
+            onClose={() => setEditOpen(false)}
+            onSaved={(updatedList) => onSeriesUpdated?.(updatedList)}
+          />
+          <EditEpisodeModal
+            isOpen={Boolean(editingEpisode)}
+            episode={editingEpisode}
+            onClose={() => setEditingEpisode(null)}
+            onSaved={(updatedList) => onSeriesUpdated?.(updatedList)}
+          />
+        </>
       )}
     </div>
   );

@@ -14,6 +14,7 @@ import type {
   Series,
   ThumbnailUploadSignatureResponse,
   UserState,
+  ViewsAnalyticsResponse,
 } from '../types';
 
 export function createGuestUserState(): UserState;
@@ -127,3 +128,7 @@ export function updateAdConfig(payload: Partial<AdConfig>): Promise<AdConfig | n
 export function unlockEpisodeViaAd(
   episodeId: string
 ): Promise<{ unlocked: boolean; episodeId: string; expiresAt: string }>;
+export function recordEpisodeView(
+  episodeId: string
+): Promise<{ counted: boolean; episodeId: string; views: number } | null>;
+export function getViewsAnalytics(): Promise<ViewsAnalyticsResponse>;

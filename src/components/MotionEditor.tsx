@@ -9,7 +9,6 @@ import {
   Film,
   ImagePlus,
   Loader2,
-  Lock,
   Minus,
   Music,
   Palette,
@@ -26,7 +25,6 @@ import {
   Subtitles,
   Trash2,
   Undo2,
-  Unlock,
   X,
   ZoomIn,
   ZoomOut,
@@ -57,6 +55,7 @@ import {
   KathaPlayWatermarkLogo,
   usePreloadSlides,
 } from './MotionPlayer';
+import { PrePublishModal } from './PrePublishModal';
 
 interface MotionEditorProps {
   seriesList: Series[];
@@ -2312,81 +2311,23 @@ export const MotionEditor: React.FC<MotionEditorProps> = ({
         </div>
       </div>
 
-      {/* Compact Publish Confirm Modal (choose Free vs Locked) */}
+      {/* Pre-Publish Review & Access Type Confirmation Modal */}
       {publishModalOpen && (
-        <div
-          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="publish-modal-title"
-        >
-          <div className="w-full max-w-sm rounded-2xl bg-[#0F1422] border border-white/10 p-5 space-y-4 shadow-2xl">
-            <div className="flex items-center justify-between gap-2">
-              <h2 id="publish-modal-title" className="text-base font-bold text-white">
-                Publish Episode
-              </h2>
-              <button
-                type="button"
-                onClick={() => setPublishModalOpen(false)}
-                className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-white/[0.06] text-zinc-400 hover:text-white"
-                aria-label="Close publish dialog"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <p className="text-xs text-zinc-400">
-              Choose access type for <span className="text-white font-semibold">{title}</span> before publishing live.
-            </p>
-
-            <div className="grid grid-cols-2 gap-2.5">
-              <button
-                type="button"
-                onClick={() => setAccessType('free')}
-                className={`p-3 rounded-xl border text-left space-y-1 transition-colors ${
-                  accessType === 'free'
-                    ? 'border-emerald-500 bg-emerald-500/15 text-emerald-200'
-                    : 'border-white/10 bg-white/[0.03] text-zinc-300'
-                }`}
-              >
-                <Unlock className="w-4 h-4" />
-                <p className="text-xs font-bold">Free</p>
-                <p className="text-[10px] opacity-80">Playable by all signed-in viewers</p>
-              </button>
-              <button
-                type="button"
-                onClick={() => setAccessType('locked')}
-                className={`p-3 rounded-xl border text-left space-y-1 transition-colors ${
-                  accessType === 'locked'
-                    ? 'border-[#F59E0B] bg-[#F59E0B]/15 text-[#FDE68A]'
-                    : 'border-white/10 bg-white/[0.03] text-zinc-300'
-                }`}
-              >
-                <Lock className="w-4 h-4" />
-                <p className="text-xs font-bold">Locked</p>
-                <p className="text-[10px] opacity-80">Requires VIP, Series Pass, or Ad</p>
-              </button>
-            </div>
-
-            <div className="flex items-center gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => setPublishModalOpen(false)}
-                className="flex-1 h-10 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-xs font-semibold text-zinc-200"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={publishing}
-                onClick={() => submitEpisode(true, accessType)}
-                className="flex-1 h-10 rounded-xl bg-[#F59E0B] hover:bg-[#FBBF24] disabled:opacity-60 text-[#090C15] text-xs font-bold"
-              >
-                {publishing ? 'Publishing...' : 'Publish Now'}
-              </button>
-            </div>
-          </div>
-        </div>
+        <PrePublishModal
+          isOpen={publishModalOpen}
+          summary={{
+            seriesName: seriesList.find((s) => s.id === seriesId)?.title || 'Series',
+            episodeNumber:
+              Number(episodeNumber) ||
+              ((seriesList.find((s) => s.id === seriesId)?.episodes.length || 0) + 1),
+            title: title.trim() || 'Untitled Episode',
+            accessType,
+            modeSummary: `${slides.length} panels · ${formatClock(totalDuration)}`,
+          }}
+          publishing={publishing}
+          onBackToEdit={() => setPublishModalOpen(false)}
+          onConfirmPublish={() => submitEpisode(true, accessType)}
+        />
       )}
     </div>
   );

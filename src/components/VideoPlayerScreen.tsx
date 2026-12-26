@@ -14,7 +14,8 @@ import {
   VolumeX,
 } from 'lucide-react';
 import type { AdConfig, Episode, MotionData, Series, UserState } from '../types';
-import { getEpisodePlaybackUrl, isEpisodeUnlocked } from '../services/api.js';
+import { getEpisodePlaybackUrl, isEpisodeUnlocked, recordEpisodeView } from '../services/api.js';
+import { formatSmartDuration } from '../utils/formatters';
 import { AdSlot } from './AdSlot';
 import { MotionPlayer } from './MotionPlayer';
 
@@ -102,6 +103,11 @@ export const VideoPlayerScreen: React.FC<VideoPlayerScreenProps> = ({
       active = false;
     };
   }, [episode.id, episode.accessType, episode.videoSource, episode.youtubeId]);
+
+  // Record a deduplicated view ping (30-min server-side TTL) when an episode opens
+  useEffect(() => {
+    recordEpisodeView(episode.id);
+  }, [episode.id]);
 
   // Reset player state when switching episodes
   useEffect(() => {
@@ -360,7 +366,7 @@ export const VideoPlayerScreen: React.FC<VideoPlayerScreenProps> = ({
               Episode {episode.episodeNumber}
             </span>
             <span aria-hidden="true">·</span>
-            <span>{episode.duration}</span>
+            <span>{formatSmartDuration(episode.durationSeconds, episode.duration)}</span>
             <span aria-hidden="true">·</span>
             <span>{episode.accessType === 'free' ? 'Free Access' : 'Unlocked'}</span>
             <span aria-hidden="true">·</span>
@@ -437,7 +443,7 @@ export const VideoPlayerScreen: React.FC<VideoPlayerScreenProps> = ({
                         EP {ep.episodeNumber}
                       </span>
                       <span className="text-zinc-600" aria-hidden="true">·</span>
-                      <span className="text-zinc-500">{ep.duration}</span>
+                      <span className="text-zinc-500">{formatSmartDuration(ep.durationSeconds, ep.duration)}</span>
                     </div>
                     <p className="text-xs font-medium truncate mt-0.5">{ep.title}</p>
                   </div>

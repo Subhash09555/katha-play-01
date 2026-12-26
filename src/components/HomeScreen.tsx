@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, Crown, Info, Play, Search, Star } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Crown, Eye, Info, Play, Search, Star } from 'lucide-react';
 import type { AdConfig, Episode, Series, UserState } from '../types';
+import { formatCompactViews, formatEpisodeCount } from '../utils/formatters';
 import { AdSlot } from './AdSlot';
 import { PosterImage } from './PosterImage';
 
@@ -211,7 +212,16 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                     <p className="text-xs text-zinc-300 tabular-nums truncate flex items-center gap-1.5">
                       <span>{series.language || 'Hindi'}</span>
                       <span aria-hidden="true" className="text-zinc-500">·</span>
-                      <span>{series.episodes.length} Episodes</span>
+                      <span>{formatEpisodeCount(series.episodes.length)}</span>
+                      {Number(series.totalViews || 0) >= 1000 && (
+                        <>
+                          <span aria-hidden="true" className="text-zinc-500">·</span>
+                          <span className="inline-flex items-center gap-1 text-zinc-200">
+                            <Eye className="w-3 h-3 text-[#F59E0B]" />
+                            {formatCompactViews(series.totalViews)} views
+                          </span>
+                        </>
+                      )}
                       {series.genres[0] && (
                         <>
                           <span aria-hidden="true" className="text-zinc-500">·</span>
@@ -440,8 +450,15 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                       </p>
                     </div>
                     <div className="pt-2 flex items-center justify-between text-[11px] text-zinc-400 tabular-nums border-t border-white/[0.05] mt-2">
-                      <span>{series.episodes.length} Episodes</span>
-                      <span>{series.language || 'Hindi'}</span>
+                      <span>{formatEpisodeCount(series.episodes.length)}</span>
+                      {Number(series.totalViews || 0) >= 1000 ? (
+                        <span className="inline-flex items-center gap-1 text-zinc-300">
+                          <Eye className="w-3 h-3 text-[#F59E0B]" />
+                          {formatCompactViews(series.totalViews)}
+                        </span>
+                      ) : (
+                        <span>{series.language || 'Hindi'}</span>
+                      )}
                     </div>
                   </div>
                 </button>

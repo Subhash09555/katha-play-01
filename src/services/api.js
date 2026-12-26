@@ -632,3 +632,19 @@ export async function unlockEpisodeViaAd(episodeId) {
     body: JSON.stringify({ deviceId }),
   });
 }
+
+export async function recordEpisodeView(episodeId) {
+  try {
+    const deviceId = getDeviceId();
+    return await apiRequest(`/episodes/${encodeURIComponent(episodeId)}/view`, {
+      method: 'POST',
+      body: JSON.stringify({ deviceId }),
+    });
+  } catch {
+    return null;
+  }
+}
+
+export async function getViewsAnalytics() {
+  return apiRequest('/admin/analytics/views');
+}

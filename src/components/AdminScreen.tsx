@@ -31,7 +31,9 @@ import {
   uploadVideoToR2,
 } from '../services/api.js';
 import { AdminAdsManager } from './AdminAdsManager';
+import { AdminViewsAnalytics } from './AdminViewsAnalytics';
 import { MotionEditor } from './MotionEditor';
+import { PrePublishModal, type PrePublishSummary } from './PrePublishModal';
 import type {
   AccessType,
   AdConfig,
@@ -79,6 +81,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
   const [ytDuration, setYtDuration] = useState('04:20');
   const [ytAccess, setYtAccess] = useState<AccessType>('free');
   const [savingYt, setSavingYt] = useState(false);
+  const [ytReviewSummary, setYtReviewSummary] = useState<PrePublishSummary | null>(null);
 
   const extractYtId = (input: string) => {
     const clean = input.trim();
@@ -91,8 +94,23 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
 
   const ytPreviewId = extractYtId(ytUrl);
 
-  const handleYouTubeSubmit = async (e: React.FormEvent) => {
+  const handleYouTubeSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    const targetId = ytSeriesId || seriesList[0]?.id;
+    if (!targetId || !ytTitle.trim() || !ytPreviewId) return;
+    const targetSeries = seriesList.find((s) => s.id === targetId);
+    const nextNum = Number(ytNumber) || (targetSeries ? targetSeries.episodes.length + 1 : 1);
+    setYtReviewSummary({
+      seriesName: targetSeries?.title || 'Series',
+      episodeNumber: nextNum,
+      title: ytTitle.trim(),
+      description: ytDesc.trim() || undefined,
+      accessType: ytAccess,
+      modeSummary: `YouTube Embed · ${ytDuration.trim() || '04:20'}`,
+    });
+  };
+
+  const confirmYouTubePublish = async () => {
     const targetId = ytSeriesId || seriesList[0]?.id;
     if (!targetId || !ytTitle.trim() || !ytPreviewId) return;
     setSavingYt(true);
@@ -109,6 +127,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
         videoSource: 'youtube',
         sourceValue: ytUrl.trim(),
       });
+      setYtReviewSummary(null);
       setYtNumber('');
       setYtTitle('');
       setYtDesc('');
@@ -1273,8 +1292,20 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
         </div>
       </section>
 
-      {/* Monetization & Ads Manager (Admin ONLY — hidden from Editors) */}
+      {/* Series & Views Analytics (Owner ONLY — hidden from Editors) */}
+      {isAdmin && <AdminViewsAnalytics />}
+
+      {/* Monetization & Ads Manager (Owner ONLY — hidden from Editors) */}
       {isAdmin && <AdminAdsManager onSaved={onAdConfigUpdated} />}
+
+      {/* Pre-Publish Review Modal for YouTube Embed Episodes */}
+      <PrePublishModal
+        isOpen={Boolean(ytReviewSummary)}
+        summary={ytReviewSummary}
+        publishing={savingYt}
+        onBackToEdit={() => setYtReviewSummary(null)}
+        onConfirmPublish={confirmYouTubePublish}
+      />
 
       {/* Manage Team / Editors (Admin ONLY — hidden from Editors) */}
       {isAdmin && (

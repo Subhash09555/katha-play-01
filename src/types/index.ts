@@ -94,6 +94,7 @@ export interface Episode {
   title: string;
   duration: string;
   durationSeconds: number;
+  views?: number;
   accessType: AccessType;
   videoSource: VideoSource;
   videoUrl: string;
@@ -119,7 +120,32 @@ export interface Series {
   language: string;
   creator: string;
   isFeatured: boolean;
+  totalViews?: number;
   episodes: Episode[];
+}
+
+export interface ViewsAnalyticsEpisode {
+  id: string;
+  episodeNumber: number;
+  title: string;
+  views: number;
+  accessType: AccessType;
+}
+
+export interface ViewsAnalyticsSeries {
+  id: string;
+  title: string;
+  slug: string;
+  thumbnailUrl: string;
+  totalViews: number;
+  episodeCount: number;
+  episodes: ViewsAnalyticsEpisode[];
+}
+
+export interface ViewsAnalyticsResponse {
+  totalPlatformViews: number;
+  totalUsers: number;
+  series: ViewsAnalyticsSeries[];
 }
 
 export interface WatchProgressItem {
