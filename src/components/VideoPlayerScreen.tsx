@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ChevronDown,
@@ -28,7 +28,13 @@ interface VideoPlayerScreenProps {
   adConfig: AdConfig | null;
   onBack: () => void;
   onSelectEpisode: (episode: Episode) => void;
-  onSaveProgress: (seriesId: string, episode: Episode, currentTime: number, duration: number) => void;
+  onSaveProgress: (
+    seriesId: string,
+    episode: Episode,
+    currentTime: number,
+    duration: number,
+    force?: boolean
+  ) => void;
   onOpenAuth?: () => void;
 }
 
@@ -71,6 +77,31 @@ export const VideoPlayerScreen: React.FC<VideoPlayerScreenProps> = ({
   const currentIdx = series.episodes.findIndex((e) => e.id === episode.id);
   const nextEpisode = currentIdx >= 0 ? series.episodes[currentIdx + 1] : null;
   const savedProgress = userState.watchHistory?.[episode.id];
+
+  // Capture initial resume time ONCE per episode so progress saves never feed back into the player
+  const capturedInitialTimeRef = useRef<{ episodeId: string; time: number }>({
+    episodeId: episode.id,
+    time: savedProgress?.currentTime || 0,
+  });
+  if (capturedInitialTimeRef.current.episodeId !== episode.id) {
+    capturedInitialTimeRef.current = {
+      episodeId: episode.id,
+      time: savedProgress?.currentTime || 0,
+    };
+  }
+  const initialResumeTime = capturedInitialTimeRef.current.time;
+
+  const handleSaveProgressStable = useCallback(
+    (t: number, d: number, force?: boolean) => {
+      onSaveProgress(series.id, episode, t, d, force);
+    },
+    [onSaveProgress, series.id, episode]
+  );
+
+  const handleEpisodeEndedStable = useCallback(() => {
+    const totalDur = episode.durationSeconds || duration || 240;
+    onSaveProgress(series.id, episode, totalDur, totalDur, true);
+  }, [onSaveProgress, series.id, episode, duration]);
 
   // Fetch protected playback payload (YouTube videoId or 15-min R2 presigned GET URL)
   useEffect(() => {
@@ -244,13 +275,10 @@ export const VideoPlayerScreen: React.FC<VideoPlayerScreenProps> = ({
             videoId={resolvedSource?.videoId || episode.youtubeId}
             title={`${series.title} - Episode ${episode.episodeNumber}: ${episode.title}`}
             poster={episode.thumbnail || series.bannerImage || series.thumbnail}
-            initialTime={savedProgress?.currentTime || 0}
+            initialTime={initialResumeTime}
             fallbackDuration={episode.durationSeconds || 0}
-            onProgress={(t, d) => onSaveProgress(series.id, episode, t, d)}
-            onEnded={() => {
-              const totalDur = episode.durationSeconds || duration || 240;
-              onSaveProgress(series.id, episode, totalDur, totalDur);
-            }}
+            onProgress={handleSaveProgressStable}
+            onEnded={handleEpisodeEndedStable}
           />
         ) : videoError ? (
           <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center bg-[#16161E]">

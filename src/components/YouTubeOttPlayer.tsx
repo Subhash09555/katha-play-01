@@ -31,7 +31,7 @@ interface YouTubeOttPlayerProps {
   poster?: string;
   initialTime?: number;
   fallbackDuration?: number;
-  onProgress?: (currentTime: number, duration: number) => void;
+  onProgress?: (currentTime: number, duration: number, force?: boolean) => void;
   onEnded?: () => void;
 }
 
@@ -73,7 +73,28 @@ function formatTimecode(sec: number): string {
   return `${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
 }
 
-export const YouTubeOttPlayer: React.FC<YouTubeOttPlayerProps> = ({
+const YT_LOCAL_POS_PREFIX = 'kathaplay_yt_pos_';
+
+function readLocalYtPosition(videoId: string): number {
+  try {
+    const raw = window.localStorage.getItem(`${YT_LOCAL_POS_PREFIX}${videoId}`);
+    const parsed = Number(raw);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function writeLocalYtPosition(videoId: string, seconds: number) {
+  try {
+    if (!videoId || !Number.isFinite(seconds) || seconds < 0) return;
+    window.localStorage.setItem(`${YT_LOCAL_POS_PREFIX}${videoId}`, String(Math.floor(seconds)));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+const YouTubeOttPlayerInner: React.FC<YouTubeOttPlayerProps> = ({
   videoId,
   title,
   poster,
@@ -87,13 +108,28 @@ export const YouTubeOttPlayer: React.FC<YouTubeOttPlayerProps> = ({
   const playerRef = useRef<YTPlayerInstance | null>(null);
   const hideTimerRef = useRef<number | null>(null);
   const lastTapRef = useRef<{ time: number; side: 'left' | 'right' }>({ time: 0, side: 'left' });
-  const lastSavedRef = useRef<number>(0);
+  const lastLocalSaveRef = useRef<number>(0);
+  const lastBackendSyncRef = useRef<number>(0);
+  const lastLiveTimeRef = useRef<number>(0);
+  const lastLiveDurationRef = useRef<number>(fallbackDuration > 0 ? fallbackDuration : 0);
   const hasSeekedInitialRef = useRef<boolean>(false);
+
+  // Store callbacks & initialTime in refs so updates NEVER re-run player lifecycle effects
+  const initialTimeRef = useRef<number>(initialTime);
+  const fallbackDurationRef = useRef<number>(fallbackDuration);
+  const playbackRateRef = useRef<number>(1);
   const onProgressRef = useRef(onProgress);
   const onEndedRef = useRef(onEnded);
 
+  initialTimeRef.current = initialTime;
+  fallbackDurationRef.current = fallbackDuration;
   onProgressRef.current = onProgress;
   onEndedRef.current = onEnded;
+
+  // Captured once per videoId for the pre-play "Resume from..." pill & initial seek
+  const capturedResumeRef = useRef<number>(
+    Math.max(initialTime > 0 ? initialTime : 0, readLocalYtPosition(videoId))
+  );
 
   const [started, setStarted] = useState(false);
   const [ready, setReady] = useState(false);
@@ -101,7 +137,7 @@ export const YouTubeOttPlayer: React.FC<YouTubeOttPlayerProps> = ({
   const [isBuffering, setIsBuffering] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
   const [hasError, setHasError] = useState(false);
-  const [currentTime, setCurrentTime] = useState(initialTime > 0 ? initialTime : 0);
+  const [currentTime, setCurrentTime] = useState(capturedResumeRef.current);
   const [duration, setDuration] = useState(fallbackDuration > 0 ? fallbackDuration : 0);
   const [playbackRate, setPlaybackRate] = useState<number>(1);
   const [speedMenuOpen, setSpeedMenuOpen] = useState(false);
@@ -110,6 +146,7 @@ export const YouTubeOttPlayer: React.FC<YouTubeOttPlayerProps> = ({
   const [seekFeedback, setSeekFeedback] = useState<{ label: string; side: 'left' | 'right' } | null>(
     null
   );
+  playbackRateRef.current = playbackRate;
 
   const clearHideTimer = useCallback(() => {
     if (hideTimerRef.current !== null) {
@@ -137,8 +174,19 @@ export const YouTubeOttPlayer: React.FC<YouTubeOttPlayerProps> = ({
     return clearHideTimer;
   }, [started, isPlaying, scheduleHideControls, clearHideTimer]);
 
-  // Reset state when videoId changes
+  // Reset state ONLY when videoId actually changes to a different episode
   useEffect(() => {
+    const resumeAt = Math.max(
+      initialTimeRef.current > 0 ? initialTimeRef.current : 0,
+      readLocalYtPosition(videoId)
+    );
+    capturedResumeRef.current = resumeAt;
+    lastLiveTimeRef.current = resumeAt;
+    lastLiveDurationRef.current = fallbackDurationRef.current > 0 ? fallbackDurationRef.current : 0;
+    lastLocalSaveRef.current = 0;
+    lastBackendSyncRef.current = 0;
+    hasSeekedInitialRef.current = false;
+
     setStarted(false);
     setReady(false);
     setIsPlaying(false);
@@ -146,11 +194,9 @@ export const YouTubeOttPlayer: React.FC<YouTubeOttPlayerProps> = ({
     setHasError(false);
     setSpeedMenuOpen(false);
     setControlsVisible(true);
-    setCurrentTime(initialTime > 0 ? initialTime : 0);
-    setDuration(fallbackDuration > 0 ? fallbackDuration : 0);
-    lastSavedRef.current = 0;
-    hasSeekedInitialRef.current = false;
-  }, [videoId, fallbackDuration, initialTime]);
+    setCurrentTime(resumeAt);
+    setDuration(fallbackDurationRef.current > 0 ? fallbackDurationRef.current : 0);
+  }, [videoId]);
 
   // Track fullscreen changes & unlock orientation on exit
   useEffect(() => {
@@ -208,14 +254,19 @@ export const YouTubeOttPlayer: React.FC<YouTubeOttPlayerProps> = ({
             setReady(true);
             setIsBuffering(false);
             const dur = Number(p.getDuration?.() || 0);
-            if (dur > 0) setDuration(dur);
-
-            if (!hasSeekedInitialRef.current && initialTime > 2 && (dur === 0 || initialTime < dur - 5)) {
-              hasSeekedInitialRef.current = true;
-              p.seekTo(initialTime, true);
-              setCurrentTime(initialTime);
+            if (dur > 0) {
+              lastLiveDurationRef.current = dur;
+              setDuration(dur);
             }
-            p.setPlaybackRate(playbackRate);
+
+            const resumeAt = capturedResumeRef.current;
+            if (!hasSeekedInitialRef.current && resumeAt > 2 && (dur === 0 || resumeAt < dur - 5)) {
+              hasSeekedInitialRef.current = true;
+              p.seekTo(resumeAt, true);
+              setCurrentTime(resumeAt);
+              lastLiveTimeRef.current = resumeAt;
+            }
+            p.setPlaybackRate(playbackRateRef.current);
             p.playVideo();
           },
           onStateChange: (event: { data: number; target: YTPlayerInstance }) => {
@@ -231,11 +282,17 @@ export const YouTubeOttPlayer: React.FC<YouTubeOttPlayerProps> = ({
               setIsPlaying(false);
               setIsBuffering(false);
               const t = Number(event.target.getCurrentTime?.() || 0);
-              const dur = Number(event.target.getDuration?.() || 0);
-              if (dur > 0) {
+              const dur = Number(event.target.getDuration?.() || lastLiveDurationRef.current || 0);
+              if (Number.isFinite(t)) {
+                lastLiveTimeRef.current = t;
                 setCurrentTime(t);
+                writeLocalYtPosition(videoId, t);
+              }
+              if (dur > 0) {
+                lastLiveDurationRef.current = dur;
                 setDuration(dur);
-                onProgressRef.current?.(t, dur);
+                lastBackendSyncRef.current = Date.now();
+                onProgressRef.current?.(t, dur, true);
               }
             } else if (state === (PS?.BUFFERING ?? 3)) {
               setIsBuffering(true);
@@ -243,10 +300,13 @@ export const YouTubeOttPlayer: React.FC<YouTubeOttPlayerProps> = ({
               setIsPlaying(false);
               setIsBuffering(false);
               setControlsVisible(true);
-              const dur = Number(event.target.getDuration?.() || duration || 0);
+              const dur = Number(event.target.getDuration?.() || lastLiveDurationRef.current || 0);
               if (dur > 0) {
+                lastLiveTimeRef.current = dur;
                 setCurrentTime(dur);
-                onProgressRef.current?.(dur, dur);
+                writeLocalYtPosition(videoId, dur);
+                lastBackendSyncRef.current = Date.now();
+                onProgressRef.current?.(dur, dur, true);
               }
               onEndedRef.current?.();
             }
@@ -265,6 +325,11 @@ export const YouTubeOttPlayer: React.FC<YouTubeOttPlayerProps> = ({
 
     return () => {
       cancelled = true;
+      // Flush final watched timestamp silently on unmount / episode switch
+      if (lastLiveTimeRef.current > 2 && lastLiveDurationRef.current > 0) {
+        writeLocalYtPosition(videoId, lastLiveTimeRef.current);
+        onProgressRef.current?.(lastLiveTimeRef.current, lastLiveDurationRef.current, true);
+      }
       try {
         playerRef.current?.destroy?.();
       } catch {
@@ -274,7 +339,7 @@ export const YouTubeOttPlayer: React.FC<YouTubeOttPlayerProps> = ({
     };
   }, [started, videoId]);
 
-  // Smooth UI time update (500ms) & auto-save watch progress every 5s while playing
+  // Smooth UI time update (500ms) + silent localStorage save every 12s + backend sync every 30s
   useEffect(() => {
     if (!started || !ready) return;
     const timer = window.setInterval(() => {
@@ -283,12 +348,27 @@ export const YouTubeOttPlayer: React.FC<YouTubeOttPlayerProps> = ({
       try {
         const t = Number(p.getCurrentTime?.() || 0);
         const dur = Number(p.getDuration?.() || 0);
-        if (dur > 0) setDuration(dur);
-        if (Number.isFinite(t)) setCurrentTime(t);
+        if (dur > 0) {
+          lastLiveDurationRef.current = dur;
+          setDuration(dur);
+        }
+        if (Number.isFinite(t)) {
+          lastLiveTimeRef.current = t;
+          setCurrentTime(t);
+        }
 
-        if (isPlaying && dur > 0 && Math.abs(t - lastSavedRef.current) >= 5) {
-          lastSavedRef.current = t;
-          onProgressRef.current?.(t, dur);
+        if (isPlaying && dur > 0) {
+          const now = Date.now();
+          // 1) Silent localStorage save every 12s (zero React state / parent re-render)
+          if (now - lastLocalSaveRef.current >= 12000) {
+            lastLocalSaveRef.current = now;
+            writeLocalYtPosition(videoId, t);
+          }
+          // 2) Backend API sync only every 30s while playing
+          if (now - lastBackendSyncRef.current >= 30000) {
+            lastBackendSyncRef.current = now;
+            onProgressRef.current?.(t, dur, false);
+          }
         }
       } catch {
         // Player might be tearing down
@@ -296,7 +376,7 @@ export const YouTubeOttPlayer: React.FC<YouTubeOttPlayerProps> = ({
     }, 500);
 
     return () => window.clearInterval(timer);
-  }, [started, ready, isPlaying]);
+  }, [started, ready, isPlaying, videoId]);
 
   const showSeekFlash = (label: string, side: 'left' | 'right') => {
     setSeekFeedback({ label, side });
@@ -325,8 +405,11 @@ export const YouTubeOttPlayer: React.FC<YouTubeOttPlayerProps> = ({
     p.seekTo(next, true);
     setCurrentTime(next);
     if (max > 0) {
-      lastSavedRef.current = next;
-      onProgressRef.current?.(next, max);
+      lastLiveTimeRef.current = next;
+      lastLiveDurationRef.current = max;
+      writeLocalYtPosition(videoId, next);
+      lastBackendSyncRef.current = Date.now();
+      onProgressRef.current?.(next, max, false);
     }
     showSeekFlash(delta < 0 ? '-10s' : '+10s', delta < 0 ? 'left' : 'right');
     if (isPlaying) {
@@ -342,8 +425,10 @@ export const YouTubeOttPlayer: React.FC<YouTubeOttPlayerProps> = ({
     p.seekTo(next, true);
     setCurrentTime(next);
     if (duration > 0) {
-      lastSavedRef.current = next;
-      onProgressRef.current?.(next, duration);
+      lastLiveTimeRef.current = next;
+      writeLocalYtPosition(videoId, next);
+      lastBackendSyncRef.current = Date.now();
+      onProgressRef.current?.(next, duration, false);
     }
     if (isPlaying) scheduleHideControls();
   };
@@ -457,9 +542,9 @@ export const YouTubeOttPlayer: React.FC<YouTubeOttPlayerProps> = ({
             <span className="relative z-10 inline-flex h-16 w-16 sm:h-20 sm:w-20 items-center justify-center rounded-full bg-[#F59E0B] text-[#0B0B0F] shadow-2xl transition-transform group-hover:scale-105 active:scale-95">
               <Play className="w-7 h-7 sm:w-8 sm:h-8 fill-current ml-1" />
             </span>
-            {initialTime > 5 && (
+            {capturedResumeRef.current > 5 && (
               <span className="absolute bottom-3 left-3 z-10 px-2.5 py-1 rounded-md bg-black/80 border border-white/15 text-[11px] font-semibold text-amber-300 tabular-nums">
-                Resume from {formatTimecode(initialTime)}
+                Resume from {formatTimecode(capturedResumeRef.current)}
               </span>
             )}
           </button>
@@ -677,3 +762,12 @@ export const YouTubeOttPlayer: React.FC<YouTubeOttPlayerProps> = ({
     </div>
   );
 };
+
+export const YouTubeOttPlayer = React.memo(
+  YouTubeOttPlayerInner,
+  (prev, next) =>
+    prev.videoId === next.videoId &&
+    prev.title === next.title &&
+    prev.poster === next.poster &&
+    prev.fallbackDuration === next.fallbackDuration
+);

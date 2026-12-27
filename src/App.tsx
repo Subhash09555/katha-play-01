@@ -421,9 +421,17 @@ export default function App() {
   };
 
   const handleSaveProgress = useCallback(
-    async (seriesId: string, episode: Episode, currentTime: number, duration: number) => {
-      const updated = await saveWatchProgress(seriesId, episode, currentTime, duration);
-      setUserState(updated);
+    async (
+      seriesId: string,
+      episode: Episode,
+      currentTime: number,
+      duration: number,
+      force = false
+    ) => {
+      const updated = await saveWatchProgress(seriesId, episode, currentTime, duration, force);
+      if (force) {
+        setUserState(updated);
+      }
     },
     []
   );
