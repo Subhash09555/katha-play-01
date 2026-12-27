@@ -257,6 +257,7 @@ export const UnlockModal: React.FC<UnlockModalProps> = ({
 
         <div className="space-y-3">
           {/* Primary Option: In-App Rewarded Ad (zero external tab redirect) */}
+          {/* Primary Option: In-App Rewarded Ad (bright amber CTA, zero external redirect) */}
           {canWatchAd && (
             <button
               type="button"
@@ -265,21 +266,21 @@ export const UnlockModal: React.FC<UnlockModalProps> = ({
                 setUnlocking(false);
                 setAdActive(true);
               }}
-              className="w-full text-left p-4 rounded-xl bg-emerald-500/15 border border-emerald-500/40 hover:border-emerald-400 transition-colors cursor-pointer"
+              className="w-full text-left p-4 rounded-xl bg-[#F59E0B] hover:bg-[#FBBF24] text-[#0B0B0F] transition-colors cursor-pointer shadow-lg"
             >
               <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
-                  <PlayCircle className="w-5 h-5 text-emerald-400 shrink-0" />
+                  <PlayCircle className="w-5 h-5 shrink-0" />
                   <div>
-                    <p className="text-sm font-bold text-white">
-                      Watch Ad to Unlock ({unlockHours}h Free)
+                    <p className="text-sm font-bold">
+                      Watch {waitSeconds}s Ad — Unlock Free
                     </p>
-                    <p className="text-xs text-emerald-200/80 mt-0.5">
-                      Quick {waitSeconds}s in-app sponsor break · No redirect
+                    <p className="text-xs text-[#0B0B0F]/80 font-medium mt-0.5">
+                      Unlock for {unlockHours}h right inside KathaPlay
                     </p>
                   </div>
                 </div>
-                <span className="text-xs font-bold text-emerald-300 whitespace-nowrap shrink-0">
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-[#0B0B0F] text-[#F59E0B] shrink-0">
                   FREE
                 </span>
               </div>
@@ -290,19 +291,19 @@ export const UnlockModal: React.FC<UnlockModalProps> = ({
           <button
             type="button"
             onClick={onChooseVip}
-            className="w-full text-left p-4 rounded-xl bg-[#F59E0B] hover:bg-[#FBBF24] text-[#0B0B0F] transition-colors"
+            className="w-full text-left p-4 rounded-xl bg-[#0B0B0F] border border-[#F59E0B]/40 hover:border-[#F59E0B] text-white transition-colors"
           >
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-3">
-                <Crown className="w-5 h-5 fill-current shrink-0" />
+                <Crown className="w-5 h-5 text-[#F59E0B] fill-current shrink-0" />
                 <div>
-                  <p className="text-sm font-bold">Go VIP — Watch All Ad-Free</p>
-                  <p className="text-xs text-[#0B0B0F]/80 font-medium mt-0.5">
+                  <p className="text-sm font-bold">Go VIP — Watch Ad-Free</p>
+                  <p className="text-xs text-zinc-400 mt-0.5">
                     Unlock ALL series, zero ads, instant HD access
                   </p>
                 </div>
               </div>
-              <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-[#0B0B0F] text-[#F59E0B] shrink-0">
+              <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-[#F59E0B]/15 text-[#FBBF24] shrink-0">
                 POPULAR
               </span>
             </div>

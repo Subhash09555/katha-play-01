@@ -116,6 +116,7 @@ export interface Series {
   thumbnail: string;
   bannerImage: string;
   seriesPassPrice: number;
+  dailyAdUnlockLimit?: number;
   rating: string;
   releaseYear: number;
   language: string;
@@ -198,6 +199,7 @@ export interface CreateSeriesPayload {
   thumbnail: string;
   genres: string[];
   seriesPassPrice: number;
+  dailyAdUnlockLimit?: number;
   hindiTagline?: string;
 }
 

@@ -205,6 +205,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
   const [seriesThumbError, setSeriesThumbError] = useState<string | null>(null);
   const [seriesGenres, setSeriesGenres] = useState('Action, Drama');
   const [seriesPrice, setSeriesPrice] = useState('29');
+  const [seriesAdLimit, setSeriesAdLimit] = useState('0');
   const [savingSeries, setSavingSeries] = useState(false);
 
   // Add Episode form state
@@ -287,6 +288,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
           .map((g) => g.trim())
           .filter(Boolean),
         seriesPassPrice: Number(seriesPrice) || 29,
+        dailyAdUnlockLimit: Math.max(0, Math.floor(Number(seriesAdLimit) || 0)),
       });
       setSeriesTitle('');
       setSeriesDesc('');
@@ -295,6 +297,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
       setSeriesThumbnailUrl('');
       setSeriesThumbFileName('');
       setSeriesPrice('29');
+      setSeriesAdLimit('0');
       showFeedback('New series created and added to catalogue.');
     } catch (err) {
       setSeriesThumbError(
@@ -647,6 +650,21 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
                 className="w-full min-h-[42px] px-3.5 rounded-xl bg-[#0B0B0F] border border-white/[0.1] text-sm text-white tabular-nums focus:outline-none focus:border-[#F59E0B]"
               />
             </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <label htmlFor="series-ad-limit" className="block text-xs font-medium text-zinc-300">
+              Daily Ad-Unlock Limit <span className="text-zinc-500 font-normal">(0 = Unlimited)</span>
+            </label>
+            <input
+              id="series-ad-limit"
+              type="number"
+              min={0}
+              max={100}
+              value={seriesAdLimit}
+              onChange={(e) => setSeriesAdLimit(e.target.value)}
+              className="w-full min-h-[42px] px-3.5 rounded-xl bg-[#0B0B0F] border border-white/[0.1] text-sm text-white tabular-nums focus:outline-none focus:border-[#F59E0B]"
+            />
           </div>
 
           <button

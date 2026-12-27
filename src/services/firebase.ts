@@ -5,6 +5,7 @@ import {
   GoogleAuthProvider,
   signInWithPopup,
   signInWithRedirect,
+  signOut,
   type Auth,
 } from 'firebase/auth';
 
@@ -88,5 +89,34 @@ export async function completeGoogleRedirectIfPending(): Promise<string | null> 
     return await result.user.getIdToken();
   } catch {
     return null;
+  }
+}
+
+/**
+ * Returns a fresh Firebase ID token for the currently signed-in user (if any).
+ * Pass `forceRefresh = true` after a 401 to rotate expired tokens silently.
+ */
+export async function getFreshFirebaseIdToken(forceRefresh = false): Promise<string | null> {
+  if (!isFirebaseConfigured()) return null;
+  try {
+    const auth = getFirebaseAuth();
+    const user = auth.currentUser;
+    if (!user) return null;
+    return await user.getIdToken(forceRefresh);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Signs out of Firebase Auth safely when the user explicitly clicks Sign Out.
+ */
+export async function signOutFirebase(): Promise<void> {
+  if (!isFirebaseConfigured()) return;
+  try {
+    const auth = getFirebaseAuth();
+    await signOut(auth);
+  } catch {
+    // Ignore Firebase sign-out errors
   }
 }

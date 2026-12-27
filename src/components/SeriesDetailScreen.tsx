@@ -274,9 +274,9 @@ export const SeriesDetailScreen: React.FC<SeriesDetailScreenProps> = ({
                         <span>OPEN</span>
                       </span>
                     ) : (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white/[0.06] border border-white/[0.1] text-zinc-300 text-[10px] font-bold tracking-wide">
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#F59E0B]/15 border border-[#F59E0B]/30 text-[#FBBF24] text-[10px] font-bold tracking-wide whitespace-nowrap">
                         <Lock className="w-3 h-3" />
-                        <span>LOCKED</span>
+                        <span>Free · Watch Ad</span>
                       </span>
                     )}
 

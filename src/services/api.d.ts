@@ -47,7 +47,8 @@ export function saveWatchProgress(
   seriesId: string,
   episode: Episode,
   currentTime: number,
-  duration: number
+  duration: number,
+  force?: boolean
 ): Promise<UserState>;
 export function toggleSavedSeries(seriesId: string): Promise<UserState>;
 
@@ -83,6 +84,7 @@ export function updateSeries(
     posterUrl?: string;
     genres?: string[];
     passPrice?: number;
+    dailyAdUnlockLimit?: number;
   }
 ): Promise<{ series: Series; allSeries: Series[] }>;
 export function getAdminMediaStatus(): Promise<MediaStatusResponse>;

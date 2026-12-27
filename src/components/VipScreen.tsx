@@ -113,16 +113,16 @@ export const VipScreen: React.FC<VipScreenProps> = ({
             <Zap className="w-5 h-5" />
           </span>
           <div>
-            <h2 className="text-sm font-semibold text-white">Daily Free Episode Unlocks</h2>
+            <h2 className="text-sm font-semibold text-white">Free Ad-Unlocks Available</h2>
             <p className="text-xs text-zinc-400 tabular-nums">
               {userState.isVip
                 ? 'Not needed — VIP unlocks every episode directly.'
-                : `${userState.dailyAdUnlocksRemaining} of ${userState.maxDailyAdUnlocks} free episode unlocks remaining today.`}
+                : 'Watch a quick 10s in-app sponsor break to unlock episodes for free.'}
             </p>
           </div>
         </div>
-        <span className="text-xs font-semibold text-zinc-300 tabular-nums">
-          Resets daily at midnight
+        <span className="text-xs font-semibold text-emerald-300 whitespace-nowrap">
+          {userState.isVip ? 'Ad-Free Active' : 'No Payment Needed'}
         </span>
       </section>
 

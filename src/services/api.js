@@ -5,10 +5,16 @@
  * using `import.meta.env.VITE_API_URL` and JWT `Authorization: Bearer <token>`.
  */
 
+import { getFreshFirebaseIdToken, signOutFirebase } from './firebase';
+
 const RAW_API_URL = (import.meta.env.VITE_API_URL || 'http://localhost:5000/api').replace(/\/+$/, '');
 const API_BASE_URL = RAW_API_URL.endsWith('/api') ? RAW_API_URL : `${RAW_API_URL}/api`;
 const TOKEN_STORAGE_KEY = 'kathaplay_jwt_token';
+const USER_CACHE_KEY = 'kathaplay_user_cache';
 const DEVICE_ID_STORAGE_KEY = 'kathaplay_device_id';
+const WATCH_SYNC_INTERVAL_MS = 30000;
+const lastHistorySyncMap = new Map();
+let refreshPromise = null;
 
 export function getDeviceId() {
   try {
@@ -46,11 +52,34 @@ export function createGuestUserState() {
     unlockedEpisodes: [],
     savedSeries: [],
     dailyAdUnlocksUsed: 0,
-    dailyAdUnlocksRemaining: 2,
+    dailyAdUnlocksRemaining: 999,
     dailyAdResetDate: getTodayISTDateString(),
-    maxDailyAdUnlocks: 2,
+    maxDailyAdUnlocks: 0,
     watchHistory: {},
   };
+}
+
+function getCachedUser() {
+  try {
+    const raw = window.localStorage.getItem(USER_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? { ...parsed, isAuthenticated: true } : null;
+  } catch {
+    return null;
+  }
+}
+
+function setCachedUser(user) {
+  try {
+    if (user) {
+      window.localStorage.setItem(USER_CACHE_KEY, JSON.stringify(user));
+    } else {
+      window.localStorage.removeItem(USER_CACHE_KEY);
+    }
+  } catch {
+    // Ignore storage errors
+  }
 }
 
 export function getAuthToken() {
@@ -75,9 +104,40 @@ export function setAuthToken(token) {
 
 export function logoutUser() {
   setAuthToken('');
+  setCachedUser(null);
+  lastHistorySyncMap.clear();
+  signOutFirebase().catch(() => {});
 }
 
-async function apiRequest(path, options = {}) {
+async function silentRefreshSession() {
+  if (refreshPromise) return refreshPromise;
+  refreshPromise = (async () => {
+    try {
+      const idToken = await getFreshFirebaseIdToken(true);
+      if (!idToken) return false;
+      const res = await fetch(`${API_BASE_URL}/auth/google`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idToken }),
+      });
+      if (!res.ok) return false;
+      const data = await res.json().catch(() => null);
+      if (data?.token) {
+        setAuthToken(data.token);
+        if (data.user) setCachedUser({ ...data.user, isAuthenticated: true });
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
+    } finally {
+      refreshPromise = null;
+    }
+  })();
+  return refreshPromise;
+}
+
+async function apiRequest(path, options = {}, _isRetry = false) {
   const token = getAuthToken();
   const deviceId = getDeviceId();
   const headers = {
@@ -94,6 +154,20 @@ async function apiRequest(path, options = {}) {
     ...options,
     headers,
   });
+
+  // On 401, attempt a silent Firebase token refresh + retry ONCE before giving up
+  if (
+    response.status === 401 &&
+    !_isRetry &&
+    path !== '/auth/google' &&
+    path !== '/auth/login' &&
+    path !== '/auth/register'
+  ) {
+    const refreshed = await silentRefreshSession();
+    if (refreshed) {
+      return apiRequest(path, options, true);
+    }
+  }
 
   let data = null;
   try {
@@ -153,16 +227,19 @@ export async function loginWithGoogle(idToken) {
 }
 
 export async function getUserState() {
-  if (!getAuthToken()) {
+  const token = getAuthToken();
+  if (!token) {
     return createGuestUserState();
   }
   try {
     const data = await apiRequest('/auth/me');
-    return { ...data.user, isAuthenticated: true };
+    const user = { ...data.user, isAuthenticated: true };
+    setCachedUser(user);
+    return user;
   } catch (err) {
-    if (err.status === 401) {
-      setAuthToken('');
-    }
+    // NEVER forcefully log out a user on 500, 429, network timeout, or transient API errors!
+    const cached = getCachedUser();
+    if (cached) return cached;
     return createGuestUserState();
   }
 }
@@ -242,19 +319,55 @@ export async function getWatchHistory() {
   return Array.isArray(data?.history) ? data.history : [];
 }
 
-export async function saveWatchProgress(seriesId, episode, currentTime, _duration) {
+export async function saveWatchProgress(seriesId, episode, currentTime, duration, force = false) {
+  const secs = Math.max(0, Math.round(Number(currentTime) || 0));
+  const dur = Math.max(1, Math.round(Number(duration) || episode.durationSeconds || 240));
+  const pct = Math.min(100, Math.max(2, Math.round((secs / dur) * 100)));
+
+  // Always update local cache immediately for instant UI responsiveness (zero network lag)
+  const cached = getCachedUser();
+  let nextUserState = cached || createGuestUserState();
+  if (getAuthToken() && cached) {
+    nextUserState = {
+      ...cached,
+      watchHistory: {
+        ...(cached.watchHistory || {}),
+        [episode.id]: {
+          seriesId,
+          episodeId: episode.id,
+          episodeNumber: episode.episodeNumber || 1,
+          currentTime: secs,
+          duration: dur,
+          progressPercent: pct,
+          updatedAt: new Date().toISOString(),
+        },
+      },
+    };
+    setCachedUser(nextUserState);
+  }
+
   if (!getAuthToken()) {
     return createGuestUserState();
   }
-  await apiRequest('/history', {
-    method: 'POST',
-    body: JSON.stringify({
-      seriesId,
-      episodeId: episode.id,
-      progressSeconds: Math.max(0, Math.round(Number(currentTime) || 0)),
-    }),
-  });
-  return getUserState();
+
+  // Throttle backend MongoDB writes to once every 30s per episode (unless forced on pause/end)
+  const now = Date.now();
+  const lastSync = lastHistorySyncMap.get(episode.id) || 0;
+  if (force || now - lastSync >= WATCH_SYNC_INTERVAL_MS) {
+    lastHistorySyncMap.set(episode.id, now);
+    apiRequest('/history', {
+      method: 'POST',
+      body: JSON.stringify({
+        seriesId,
+        episodeId: episode.id,
+        progressSeconds: secs,
+      }),
+    }).catch(() => {
+      // Transient failure will be retried on the next 30s interval or pause
+    });
+  }
+
+  return nextUserState;
 }
 
 export async function toggleSavedSeries(seriesId) {
@@ -354,6 +467,7 @@ export async function createSeries(payload) {
       thumbnailUrl: payload.thumbnail,
       genre: payload.genres,
       seriesPassPrice: Number(payload.seriesPassPrice) || 29,
+      dailyAdUnlockLimit: Math.max(0, Math.floor(Number(payload.dailyAdUnlockLimit) || 0)),
       hindiTagline: payload.hindiTagline,
     }),
   });
@@ -374,6 +488,10 @@ export async function updateSeries(seriesId, payload) {
       genres: payload.genres,
       passPrice: Number(payload.passPrice) || 29,
       seriesPassPrice: Number(payload.passPrice) || 29,
+      dailyAdUnlockLimit:
+        payload.dailyAdUnlockLimit !== undefined
+          ? Math.max(0, Math.floor(Number(payload.dailyAdUnlockLimit) || 0))
+          : undefined,
     }),
   });
   const allSeries = await getAllSeries();

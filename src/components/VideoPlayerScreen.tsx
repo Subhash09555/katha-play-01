@@ -273,7 +273,13 @@ export const VideoPlayerScreen: React.FC<VideoPlayerScreenProps> = ({
               onLoadedMetadata={handleLoadedMetadata}
               onTimeUpdate={handleTimeUpdate}
               onPlay={() => setIsPlaying(true)}
-              onPause={() => setIsPlaying(false)}
+              onPause={() => {
+                setIsPlaying(false);
+                const vid = videoRef.current;
+                if (vid) {
+                  onSaveProgress(series.id, episode, vid.currentTime, duration);
+                }
+              }}
               onEnded={() => {
                 setIsPlaying(false);
                 onSaveProgress(series.id, episode, duration, duration);
@@ -465,7 +471,10 @@ export const VideoPlayerScreen: React.FC<VideoPlayerScreenProps> = ({
                     ) : unlocked ? (
                       <Unlock className="w-3.5 h-3.5 text-[#F59E0B]" />
                     ) : (
-                      <Lock className="w-3.5 h-3.5 text-zinc-500" />
+                      <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#FBBF24] whitespace-nowrap">
+                        <Lock className="w-3 h-3" />
+                        <span>Watch Ad</span>
+                      </span>
                     )}
                   </div>
                 </button>

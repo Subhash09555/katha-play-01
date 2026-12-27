@@ -21,6 +21,7 @@ export const EditSeriesModal: React.FC<EditSeriesModalProps> = ({
   const [description, setDescription] = useState(series.description || '');
   const [genres, setGenres] = useState((series.genres || []).join(', '));
   const [passPrice, setPassPrice] = useState(String(series.seriesPassPrice || 29));
+  const [dailyAdLimit, setDailyAdLimit] = useState(String(series.dailyAdUnlockLimit ?? 0));
   const [posterUrl, setPosterUrl] = useState(series.thumbnail || '');
   const [localPreview, setLocalPreview] = useState('');
   const [uploadingPoster, setUploadingPoster] = useState(false);
@@ -34,6 +35,7 @@ export const EditSeriesModal: React.FC<EditSeriesModalProps> = ({
       setDescription(series.description || '');
       setGenres((series.genres || []).join(', '));
       setPassPrice(String(series.seriesPassPrice || 29));
+      setDailyAdLimit(String(series.dailyAdUnlockLimit ?? 0));
       setPosterUrl(series.thumbnail || '');
       setLocalPreview('');
       setError(null);
@@ -75,6 +77,7 @@ export const EditSeriesModal: React.FC<EditSeriesModalProps> = ({
           .map((g) => g.trim())
           .filter(Boolean),
         passPrice: Number(passPrice) || 29,
+        dailyAdUnlockLimit: Math.max(0, Math.floor(Number(dailyAdLimit) || 0)),
       });
       onSaved(res.allSeries);
       onClose();
@@ -219,6 +222,21 @@ export const EditSeriesModal: React.FC<EditSeriesModalProps> = ({
               className="w-full min-h-[40px] px-3 rounded-xl bg-[#0B0B0F] border border-white/[0.1] text-sm text-white tabular-nums focus:outline-none focus:border-[#F59E0B]"
             />
           </div>
+        </div>
+
+        <div className="space-y-1.5">
+          <label htmlFor="edit-s-ad-limit" className="block text-xs font-medium text-zinc-300">
+            Daily Ad-Unlock Limit <span className="text-zinc-500 font-normal">(0 = Unlimited)</span>
+          </label>
+          <input
+            id="edit-s-ad-limit"
+            type="number"
+            min={0}
+            max={100}
+            value={dailyAdLimit}
+            onChange={(e) => setDailyAdLimit(e.target.value)}
+            className="w-full min-h-[40px] px-3 rounded-xl bg-[#0B0B0F] border border-white/[0.1] text-sm text-white tabular-nums focus:outline-none focus:border-[#F59E0B]"
+          />
         </div>
 
         <div className="flex items-center gap-2.5 pt-2">
