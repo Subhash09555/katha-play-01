@@ -5,7 +5,7 @@
  * using `import.meta.env.VITE_API_URL` and JWT `Authorization: Bearer <token>`.
  */
 
-import { getFreshFirebaseIdToken, signOutFirebase } from './firebase';
+import { getFreshFirebaseIdToken, hasFirebaseCurrentUser, signOutFirebase } from './firebase';
 
 const RAW_API_URL = (import.meta.env.VITE_API_URL || 'http://localhost:5000/api').replace(/\/+$/, '');
 const API_BASE_URL = RAW_API_URL.endsWith('/api') ? RAW_API_URL : `${RAW_API_URL}/api`;
@@ -138,7 +138,23 @@ async function silentRefreshSession() {
 }
 
 async function apiRequest(path, options = {}, _isRetry = false) {
-  const token = getAuthToken();
+  let token = getAuthToken();
+
+  // If localStorage JWT is missing/cleared but Firebase user is still signed in, silently mint a fresh JWT first
+  if (
+    !token &&
+    !_isRetry &&
+    path !== '/auth/google' &&
+    path !== '/auth/login' &&
+    path !== '/auth/register' &&
+    hasFirebaseCurrentUser()
+  ) {
+    const refreshed = await silentRefreshSession();
+    if (refreshed) {
+      token = getAuthToken();
+    }
+  }
+
   const deviceId = getDeviceId();
   const headers = {
     'Content-Type': 'application/json',
@@ -228,7 +244,7 @@ export async function loginWithGoogle(idToken) {
 
 export async function getUserState() {
   const token = getAuthToken();
-  if (!token) {
+  if (!token && !hasFirebaseCurrentUser()) {
     return createGuestUserState();
   }
   try {
@@ -236,8 +252,8 @@ export async function getUserState() {
     const user = { ...data.user, isAuthenticated: true };
     setCachedUser(user);
     return user;
-  } catch (err) {
-    // NEVER forcefully log out a user on 500, 429, network timeout, or transient API errors!
+  } catch {
+    // NEVER forcefully log out a user on 401, 429, 500, or network errors!
     const cached = getCachedUser();
     if (cached) return cached;
     return createGuestUserState();

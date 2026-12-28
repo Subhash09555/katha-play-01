@@ -1,8 +1,10 @@
 import { initializeApp, getApps, type FirebaseApp } from 'firebase/app';
 import {
+  browserLocalPersistence,
   getAuth,
   getRedirectResult,
   GoogleAuthProvider,
+  setPersistence,
   signInWithPopup,
   signInWithRedirect,
   signOut,
@@ -39,6 +41,10 @@ function getFirebaseAuth(): Auth {
   }
   if (!cachedAuth) {
     cachedAuth = getAuth(cachedApp);
+    // Explicitly persist Firebase session in localStorage so long PWA sessions never drop
+    setPersistence(cachedAuth, browserLocalPersistence).catch(() => {
+      // Ignore persistence errors in restricted private browsing modes
+    });
   }
   return cachedAuth;
 }
@@ -105,6 +111,18 @@ export async function getFreshFirebaseIdToken(forceRefresh = false): Promise<str
     return await user.getIdToken(forceRefresh);
   } catch {
     return null;
+  }
+}
+
+/**
+ * Returns true if Firebase Auth currently has a signed-in user in memory.
+ */
+export function hasFirebaseCurrentUser(): boolean {
+  if (!isFirebaseConfigured()) return false;
+  try {
+    return Boolean(getFirebaseAuth().currentUser);
+  } catch {
+    return false;
   }
 }
 

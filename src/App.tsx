@@ -309,17 +309,7 @@ export default function App() {
 
   const handleSelectEpisode = (series: Series, episode: Episode) => {
     if (!userState) return;
-    // Auth Gate on Watch + Smart Return
-    if (!userState.isAuthenticated) {
-      setPendingWatchTarget({
-        seriesId: series.id,
-        episodeId: episode.id,
-        label: `${series.title} — Ep ${episode.episodeNumber}`,
-      });
-      navigateTo({ kind: 'auth' });
-      return;
-    }
-
+    // Zero login gate on free / already-unlocked episodes — guests and members watch continuously
     if (isEpisodeUnlocked(userState, series.id, episode)) {
       navigateTo({ kind: 'player', seriesId: series.id, episodeId: episode.id });
     } else {
@@ -367,6 +357,11 @@ export default function App() {
 
   const openVipCheckout = () => {
     setUnlockTarget(null);
+    if (!userState?.isAuthenticated) {
+      showToast('Sign in to activate VIP Membership.');
+      navigateTo({ kind: 'auth' });
+      return;
+    }
     setCheckoutTarget({
       type: 'vip',
       title: 'KathaPlay VIP Monthly',
@@ -377,6 +372,11 @@ export default function App() {
 
   const openSeriesPassCheckout = (series: Series) => {
     setUnlockTarget(null);
+    if (!userState?.isAuthenticated) {
+      showToast('Sign in to buy a Series Pass.');
+      navigateTo({ kind: 'auth' });
+      return;
+    }
     setCheckoutTarget({
       type: 'series',
       title: `${series.title} — Series Pass`,
@@ -410,6 +410,11 @@ export default function App() {
   };
 
   const handleToggleSave = async (seriesId: string) => {
+    if (!userState?.isAuthenticated) {
+      showToast('Sign in to save series to your library.');
+      navigateTo({ kind: 'auth' });
+      return;
+    }
     try {
       const updatedUser = await toggleSavedSeries(seriesId);
       setUserState(updatedUser);
