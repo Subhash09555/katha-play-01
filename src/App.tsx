@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CheckCircle2 } from 'lucide-react';
 import {
-  activateVipMembership,
   addEpisodeToSeries,
   createGuestUserState,
+  createPaymentOrder,
   createSeries,
   getAdConfig,
   getAdminStats,
@@ -12,13 +12,14 @@ import {
   isEpisodeUnlocked,
   loginWithGoogle,
   logoutUser,
-  purchaseSeriesPass,
   resetPrototypeData,
   revokeVipForTesting,
   saveWatchProgress,
   toggleSavedSeries,
   unlockEpisodeViaAd,
+  verifyPayment,
 } from './services/api.js';
+import { loadRazorpayScript } from './utils/razorpay';
 import { completeGoogleRedirectIfPending } from './services/firebase';
 import type {
   AdConfig,
@@ -307,11 +308,11 @@ export default function App() {
     showToast(`Welcome, ${authenticatedUser.name || 'Member'}!`);
   };
 
-  const handleSelectEpisode = (series: Series, episode: Episode) => {
+  const handleSelectEpisode = (series: Series, episode: Episode, replaceHistory = false) => {
     if (!userState) return;
     // Zero login gate on free / already-unlocked episodes — guests and members watch continuously
     if (isEpisodeUnlocked(userState, series.id, episode)) {
-      navigateTo({ kind: 'player', seriesId: series.id, episodeId: episode.id });
+      navigateTo({ kind: 'player', seriesId: series.id, episodeId: episode.id }, replaceHistory);
     } else {
       setUnlockTarget({ series, episode });
     }
@@ -355,51 +356,120 @@ export default function App() {
     }
   };
 
-  const openVipCheckout = () => {
+  const launchRazorpayCheckout = async (params: {
+    type: 'vip_monthly' | 'series_pass';
+    seriesId?: string;
+    successMessage: string;
+  }) => {
     setUnlockTarget(null);
     if (!userState?.isAuthenticated) {
-      showToast('Sign in to activate VIP Membership.');
+      showToast(
+        params.type === 'vip_monthly'
+          ? 'Sign in to activate VIP Membership.'
+          : 'Sign in to buy a Series Pass.'
+      );
       navigateTo({ kind: 'auth' });
       return;
     }
-    setCheckoutTarget({
-      type: 'vip',
-      title: 'KathaPlay VIP Monthly',
-      subtitle: 'All series unlocked · 100% Ad-Free · HD Vault',
-      amount: 49,
+
+    try {
+      const loaded = await loadRazorpayScript();
+      if (!loaded || !window.Razorpay) {
+        showToast('Could not load Razorpay checkout. Please check your connection.');
+        return;
+      }
+
+      const orderRes = await createPaymentOrder({
+        type: params.type,
+        seriesId: params.seriesId,
+      });
+
+      const rzp = new window.Razorpay({
+        key: orderRes.keyId,
+        amount: orderRes.order.amount,
+        currency: orderRes.order.currency || 'INR',
+        name: 'KathaPlay',
+        description: orderRes.order.description,
+        order_id: orderRes.order.id,
+        prefill: {
+          name: userState.name || '',
+          email: userState.email || '',
+        },
+        theme: {
+          color: '#F59E0B',
+        },
+        handler: async (response) => {
+          try {
+            const verified = await verifyPayment({
+              razorpay_order_id: response.razorpay_order_id,
+              razorpay_payment_id: response.razorpay_payment_id,
+              razorpay_signature: response.razorpay_signature,
+            });
+            if (verified?.user) {
+              setUserState({ ...verified.user, isAuthenticated: true });
+            } else {
+              const refreshed = await getUserState();
+              setUserState(refreshed);
+            }
+            if (userState.role === 'admin') {
+              getAdminStats()
+                .then((s) => setAdminStats(s))
+                .catch(() => {});
+            }
+            showToast(params.successMessage);
+          } catch (err) {
+            showToast(
+              err instanceof Error
+                ? err.message
+                : 'Payment verification failed. Please contact support if charged.'
+            );
+          }
+        },
+        modal: {
+          ondismiss: () => {
+            showToast('Checkout cancelled.');
+          },
+        },
+      });
+
+      rzp.on('payment.failed', (resp) => {
+        showToast(resp?.error?.description || 'Payment failed. Please try again.');
+      });
+
+      rzp.open();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Unable to start payment order.');
+    }
+  };
+
+  const openVipCheckout = () => {
+    void launchRazorpayCheckout({
+      type: 'vip_monthly',
+      successMessage: 'VIP Activated!',
     });
   };
 
   const openSeriesPassCheckout = (series: Series) => {
-    setUnlockTarget(null);
-    if (!userState?.isAuthenticated) {
-      showToast('Sign in to buy a Series Pass.');
-      navigateTo({ kind: 'auth' });
-      return;
-    }
-    setCheckoutTarget({
-      type: 'series',
-      title: `${series.title} — Series Pass`,
-      subtitle: `One-time unlock for all ${series.episodes.length} episodes`,
-      amount: series.seriesPassPrice || 29,
+    void launchRazorpayCheckout({
+      type: 'series_pass',
       seriesId: series.id,
+      successMessage: 'Series Unlocked!',
     });
   };
 
   const handleConfirmPayment = async (target: CheckoutTarget) => {
-    try {
-      if (target.type === 'vip') {
-        await activateVipMembership(target.amount);
-        showToast('Razorpay order created for VIP Membership. Complete checkout to activate.');
-      } else if (target.seriesId) {
-        await purchaseSeriesPass(target.seriesId, target.amount);
-        showToast(`Razorpay order created for ${target.title}.`);
-      }
-      const [updatedUser, updatedStats] = await Promise.all([getUserState(), getAdminStats()]);
-      setUserState(updatedUser);
-      setAdminStats(updatedStats);
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Unable to start payment order.');
+    setCheckoutTarget(null);
+    if (target.type === 'vip') {
+      await launchRazorpayCheckout({
+        type: 'vip_monthly',
+        successMessage: 'VIP Activated!',
+      });
+    } else if (target.seriesId) {
+      await launchRazorpayCheckout({
+        type: 'series_pass',
+        seriesId: target.seriesId,
+        successMessage: 'Series Unlocked!',
+      });
     }
   };
 
@@ -547,8 +617,10 @@ export default function App() {
             episode={activeEpisode}
             userState={userState}
             adConfig={adConfig}
-            onBack={() => navigateBack({ kind: 'series', seriesId: activeSeries.id })}
-            onSelectEpisode={(ep) => handleSelectEpisode(activeSeries, ep)}
+            onBack={() =>
+              navigateTo({ kind: 'series', seriesId: activeSeries.id }, true)
+            }
+            onSelectEpisode={(ep) => handleSelectEpisode(activeSeries, ep, true)}
             onSaveProgress={handleSaveProgress}
             onOpenAuth={handleOpenAuth}
           />
